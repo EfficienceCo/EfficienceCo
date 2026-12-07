@@ -795,6 +795,7 @@ test.describe('Apuração Fiscal — RBT12 proporcional e data de início (BUG-A
   test('sem data de início e com poucos meses de dado exibe o banner âmbar', async ({ page }) => {
     await abrirApuracao(page, apuracaoDetalhada({
       id: 'apuracao-sem-data',
+      data_inicio_atividade: null, // FRONT-APUR-1: o aviso só vale com o cadastro sem a data
       rbt12_metodo: 'janela_12_meses',
       meses_atividade: null,
       rbt12_mensal: janela(3),
@@ -1232,5 +1233,420 @@ test.describe('Apuração Fiscal — chip FS12 só com Fator R (BUG-APUR-11 / #6
 
     await expect(resultado.getByText('Status da folha (FS12)')).toBeVisible();
     await expect(resultado.getByText('Verificado (12 meses)')).toBeVisible();
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// FRONT-APUR-1 (#768) — o contador não vê código interno, o DAS provisório diz
+// que é provisório e o aviso de início de atividade só aparece sem a data.
+// Tudo com a API simulada (page.route): nenhum desses estados dá para forçar
+// no banco de dev sem sujá-lo. Cada teste foi provado por mutação (ver PR).
+// ---------------------------------------------------------------------------
+type RespostaSimulada = { status: number; body: unknown };
+
+type SimulacaoApuracao = {
+  // Apuração que já existe: a tela a abre em vez de criar.
+  existente?: Record<string, unknown>;
+  // Resposta do POST /apuracoes (criação) ou 'abortar' para simular rede fora do ar.
+  criar?: RespostaSimulada | 'abortar';
+  recalcular?: RespostaSimulada;
+  aprovar?: RespostaSimulada;
+};
+
+async function abrirApuracaoSimulada(page: Page, simulacao: SimulacaoApuracao, mes = 8, ano = 2026) {
+  await page.addInitScript((token) => window.localStorage.setItem('token', token), tokenFrontendDeTeste());
+
+  await page.route('**/apuracoes**', async (route) => {
+    const requisicao = route.request();
+    const { pathname } = new URL(requisicao.url());
+    const metodo = requisicao.method();
+    const json = (resposta: RespostaSimulada) =>
+      route.fulfill({ status: resposta.status, contentType: 'application/json', body: JSON.stringify(resposta.body) });
+
+    if (pathname === '/apuracoes' && metodo === 'GET') {
+      const lista = simulacao.existente ? [{ id: simulacao.existente.id, regime: 'simples_nacional' }] : [];
+      return json({ status: 200, body: lista });
+    }
+    if (simulacao.existente && pathname === `/apuracoes/${simulacao.existente.id}` && metodo === 'GET') {
+      return json({ status: 200, body: simulacao.existente });
+    }
+    if (pathname === '/apuracoes' && metodo === 'POST' && simulacao.criar) {
+      return simulacao.criar === 'abortar' ? route.abort('connectionrefused') : json(simulacao.criar);
+    }
+    if (pathname.endsWith('/recalcular') && metodo === 'PATCH' && simulacao.recalcular) {
+      return json(simulacao.recalcular);
+    }
+    if (pathname.endsWith('/aprovar') && metodo === 'PATCH' && simulacao.aprovar) {
+      return json(simulacao.aprovar);
+    }
+    return route.continue();
+  });
+
+  await page.goto('/dashboard/fiscal/apuracao');
+  await page.getByLabel('Mês').selectOption(String(mes));
+  await page.getByLabel('Ano').selectOption(String(ano));
+  await page.getByRole('button', { name: 'Calcular DAS' }).click();
+}
+
+const MOTIVO_FOLHA_EM_PROCESSAMENTO =
+  'A folha ainda aguarda confirmação ou processamento. Meses pendentes: 2026-05, 2026-06.';
+const MOTIVO_FALHA_ENVIO =
+  'O agente não conseguiu enviar a planilha destes meses. Corrija ou recoloque o arquivo nas pastas Folha/2026-05, Folha/2026-06 do computador do escritório: o agente confirma o envio completo do mês na próxima verificação. Planilha enviada pela tela de Folha não substitui essa confirmação.';
+
+// Cliente C do QA-F: Anexo V, folha ainda não confirmada → provisório (fator_r 0 é sentinela).
+function apuracaoProvisoria(overrides = {}) {
+  return apuracaoDetalhada({
+    id: 'apuracao-provisoria',
+    anexo_original: 'V',
+    anexo_efetivo: 'V',
+    anexo: 'V',
+    fator_r: 0,
+    folha12: null,
+    folha_status: 'pendente',
+    receita_mes: 20000,
+    valor_calculado: 3150,
+    aliquota_efetiva: 0.1575,
+    data_inicio_atividade: '2018-03-01',
+    bloqueio_folha: {
+      erro: 'FOLHA_PENDENTE',
+      motivo: MOTIVO_FOLHA_EM_PROCESSAMENTO,
+      mesesPendentes: ['2026-05', '2026-06'],
+    },
+    ...overrides,
+  });
+}
+
+test.describe('FRONT-APUR-1 — erros do cálculo em português, sem código interno (PRB-AP-42)', () => {
+  const CASOS = [
+    {
+      codigo: 'RBT12_ACIMA_DO_LIMITE', // cliente F, 09/2026
+      extras: {},
+      titulo: 'Receita acima do limite do Simples Nacional',
+      texto: /passou de R\$ 4,8 milhões, o teto do Simples Nacional.*verifique se o cliente precisa ser desenquadrado/,
+    },
+    {
+      codigo: 'PERIODO_ANTERIOR_AO_INICIO_ATIVIDADE', // cliente A, 05/2026
+      extras: { data_inicio_atividade: '2026-06-15' },
+      titulo: 'Competência anterior ao início de atividade',
+      texto: /anterior ao início de atividade do cliente \(15\/06\/2026\).*a partir de Junho\/2026/,
+    },
+    {
+      codigo: 'ANEXO_INVALIDO',
+      extras: {},
+      titulo: 'Cliente sem Anexo do Simples definido',
+      texto: /Informe o Anexo em Clientes/,
+    },
+    {
+      codigo: 'RBT12_INVALIDO',
+      extras: {},
+      titulo: 'Receita dos 12 meses inválida',
+      texto: /receita dos últimos 12 meses \(RBT12\) calculada para este cliente é inválida/,
+    },
+    {
+      codigo: 'RECEITA_MES_INVALIDA',
+      extras: {},
+      titulo: 'Receita da competência inválida',
+      texto: /receita da competência calculada para este cliente é inválida/,
+    },
+    {
+      codigo: 'FOLHA12_INVALIDA',
+      extras: {},
+      titulo: 'Folha dos 12 meses inválida',
+      texto: /folha dos últimos 12 meses, usada no Fator R, calculada para este cliente é inválida/,
+    },
+    {
+      codigo: 'FATOR_R_SEM_FOLHA',
+      extras: {},
+      titulo: 'Não foi possível calcular o Fator R',
+      texto: /Importe as folhas de pagamento dos 12 meses anteriores/,
+    },
+    {
+      codigo: 'FOLHA_PENDENTE',
+      extras: { motivo: MOTIVO_FOLHA_EM_PROCESSAMENTO, mesesPendentes: ['2026-05', '2026-06'] },
+      titulo: 'Folha de pagamento pendente',
+      texto: /A folha ainda aguarda confirmação ou processamento\. Meses pendentes: 05\/2026, 06\/2026\./,
+    },
+  ];
+
+  for (const caso of CASOS) {
+    test(`${caso.codigo} vira "${caso.titulo}" e o código não aparece`, async ({ page }) => {
+      await abrirApuracaoSimulada(page, {
+        criar: { status: caso.codigo === 'FOLHA_PENDENTE' ? 409 : 422, body: { erro: caso.codigo, ...caso.extras } },
+      });
+
+      const cartao = page.getByTestId('erro-apuracao');
+      await expect(cartao).toBeVisible();
+      await expect(cartao).toContainText(caso.titulo);
+      await expect(cartao).toContainText(caso.texto);
+      await expect(page.locator('body')).not.toContainText(caso.codigo);
+      await expect(page.getByRole('heading', { name: 'Resultado do cálculo' })).toHaveCount(0);
+    });
+  }
+
+  test('código que a tela não conhece vira mensagem genérica, nunca o próprio código', async ({ page }) => {
+    await abrirApuracaoSimulada(page, { criar: { status: 422, body: { erro: 'CODIGO_NOVO_DO_BACKEND' } } });
+
+    await expect(page.getByTestId('erro-apuracao')).toContainText('Não foi possível calcular o DAS. Tente novamente');
+    await expect(page.locator('body')).not.toContainText('CODIGO_NOVO_DO_BACKEND');
+  });
+
+  test('frase em português do backend passa como está', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      criar: { status: 409, body: { erro: 'Já existe uma apuração para este cliente, período e regime' } },
+    });
+
+    await expect(page.getByTestId('erro-apuracao')).toContainText('Já existe uma apuração para este cliente, período e regime');
+  });
+
+  test('frase do backend que cita campo da API (snake_case) vira mensagem genérica', async ({ page }) => {
+    await abrirApuracaoSimulada(
+      page,
+      {
+        existente: apuracaoProvisoria(),
+        recalcular: { status: 400, body: { erro: 'valor_editado deve ter até duas casas decimais' } },
+      },
+      7,
+    );
+    await page.getByRole('button', { name: 'Recalcular' }).click();
+
+    await expect(page.getByText('Não foi possível recalcular o DAS.')).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('valor_editado');
+  });
+
+  test('editar valor com mais de duas casas decimais é barrado na tela, sem mostrar o erro do backend', async ({ page }) => {
+    await abrirApuracaoSimulada(page, { existente: apuracaoProvisoria() }, 7);
+
+    const secaoEditar = page.locator('section', { hasText: 'Editar valor' }).first();
+    await secaoEditar.locator('input[type="number"]').fill('10.555');
+    await secaoEditar.locator('textarea').fill('teste');
+    await secaoEditar.getByRole('button', { name: 'Salvar edição' }).click();
+
+    await expect(secaoEditar.getByText('Use no máximo duas casas decimais.')).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('valor_editado');
+  });
+
+  test('sem resposta do servidor a tela fala em português, não "Network Error"', async ({ page }) => {
+    await abrirApuracaoSimulada(page, { criar: 'abortar' });
+
+    await expect(page.getByTestId('erro-apuracao')).toContainText('Não foi possível falar com o servidor');
+    await expect(page.locator('body')).not.toContainText(/network error/i);
+  });
+
+  test('Recalcular do provisório traduz o erro na própria faixa do cartão (cliente C 07/2026)', async ({ page }) => {
+    await abrirApuracaoSimulada(
+      page,
+      {
+        existente: apuracaoProvisoria({ periodo_mes: 7 }),
+        recalcular: { status: 422, body: { erro: 'FATOR_R_SEM_FOLHA' } },
+      },
+      7,
+    );
+    await page.getByRole('button', { name: 'Recalcular' }).click();
+
+    await expect(page.getByText(/Não foi possível calcular o Fator R\. Importe as folhas/)).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('FATOR_R_SEM_FOLHA');
+  });
+
+  test('Recalcular com folha pendente mostra o motivo da folha, não a frase de "aprovar"', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoProvisoria(),
+      recalcular: {
+        status: 409,
+        body: { erro: 'FOLHA_PENDENTE', motivo: MOTIVO_FOLHA_EM_PROCESSAMENTO, mesesPendentes: ['2026-05', '2026-06'] },
+      },
+    });
+    await page.getByRole('button', { name: 'Recalcular' }).click();
+
+    await expect(page.getByText(/Meses pendentes: 05\/2026, 06\/2026/).last()).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('FOLHA_PENDENTE');
+    await expect(page.getByText(/antes de aprovar o DAS/)).toHaveCount(0);
+  });
+
+  test('aprovar com 409 de folha mostra o motivo no modal, sem código', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoDetalhada({ id: 'apuracao-aprovar' }), // a tela acha que dá; a API barra
+      aprovar: { status: 409, body: { erro: 'FOLHA_PENDENTE', motivo: MOTIVO_FALHA_ENVIO, mesesPendentes: ['2026-05', '2026-06'] } },
+    });
+    await page.getByRole('button', { name: 'Aprovar DAS' }).click();
+    await page.getByLabel('Conferi os valores acima').check();
+    await page.getByRole('button', { name: 'Confirmar aprovação' }).click();
+
+    await expect(page.getByText(/O agente não conseguiu enviar a planilha destes meses/)).toBeVisible();
+    // Nome de pasta fica como está (o contador procura assim no computador); o resto vira MM/AAAA.
+    await expect(page.getByText(/Folha\/2026-05, Folha\/2026-06/)).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('FOLHA_PENDENTE');
+  });
+});
+
+test.describe('FRONT-APUR-1 — DAS provisório se identifica como provisório (PRB-AP-43)', () => {
+  test('provisório mostra selo, o porquê, o que fazer, e trava a aprovação com o motivo visível', async ({ page }) => {
+    await abrirApuracaoSimulada(page, { existente: apuracaoProvisoria() });
+
+    await expect(page.getByTestId('selo-das-provisorio')).toHaveText('Provisório');
+
+    const aviso = page.getByTestId('aviso-das-provisorio');
+    await expect(aviso).toContainText('Este valor é provisório: não aprove nem pague.');
+    await expect(aviso).toContainText('pior caso, a tabela do Anexo V');
+    await expect(aviso).toContainText('O que fazer');
+    await expect(aviso).toContainText('Meses pendentes: 05/2026, 06/2026');
+    await expect(aviso).toContainText('clique em Recalcular');
+    await expect(page.locator('body')).not.toContainText('2026-05');
+
+    await expect(page.getByRole('button', { name: 'Aprovar DAS' })).toBeDisabled();
+    // O motivo está na tela, não só no tooltip do botão desabilitado (que o celular não mostra).
+    await expect(page.getByTestId('aviso-aprovacao-bloqueada')).toContainText('Aprovação bloqueada.');
+  });
+
+  test('DAS definitivo não tem selo nem aviso de provisório e aprova normalmente', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoDetalhada({
+        id: 'apuracao-definitiva',
+        anexo_original: 'V',
+        anexo_efetivo: 'III',
+        fator_r: 0.4,
+        folha12: 96000,
+        folha_status: 'verificado',
+        bloqueio_folha: null,
+      }),
+    });
+
+    await expect(page.getByRole('heading', { name: 'Resultado do cálculo' })).toBeVisible();
+    await expect(page.getByTestId('selo-das-provisorio')).toHaveCount(0);
+    await expect(page.getByTestId('aviso-das-provisorio')).toHaveCount(0);
+    await expect(page.getByTestId('aviso-aprovacao-bloqueada')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Aprovar DAS' })).toBeEnabled();
+  });
+
+  test('DAS definitivo com folha bloqueada pelo agente trava o Aprovar e diz o motivo, sem rótulo de provisório', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoDetalhada({
+        id: 'apuracao-falha-envio',
+        anexo_original: 'V',
+        anexo_efetivo: 'V',
+        fator_r: 0.1,
+        folha12: 36000,
+        folha_status: 'pendente',
+        bloqueio_folha: { erro: 'FOLHA_PENDENTE', motivo: MOTIVO_FALHA_ENVIO, mesesPendentes: ['2026-05', '2026-06'] },
+      }),
+    });
+
+    await expect(page.getByRole('button', { name: 'Aprovar DAS' })).toBeDisabled();
+    await expect(page.getByTestId('aviso-aprovacao-bloqueada')).toContainText('O agente não conseguiu enviar a planilha');
+    await expect(page.getByTestId('selo-das-provisorio')).toHaveCount(0);
+    await expect(page.getByTestId('aviso-das-provisorio')).toHaveCount(0);
+  });
+
+  test('depois de Recalcular com a folha completa o selo some e o Aprovar libera', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoProvisoria(),
+      recalcular: {
+        status: 200,
+        body: apuracaoProvisoria({
+          anexo_efetivo: 'III',
+          anexo: 'III',
+          fator_r: 0.4,
+          folha12: 96000,
+          folha_status: 'verificado',
+          valor_calculado: 1800,
+          bloqueio_folha: null,
+          edicao_descartada: false,
+        }),
+      },
+    });
+    await expect(page.getByTestId('selo-das-provisorio')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Recalcular' }).click();
+
+    await expect(page.getByTestId('mensagem-sucesso')).toContainText('DAS recalculado');
+    await expect(page.getByTestId('selo-das-provisorio')).toHaveCount(0);
+    await expect(page.getByTestId('aviso-das-provisorio')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Aprovar DAS' })).toBeEnabled();
+  });
+
+  test('em 375 px o aviso e o motivo cabem na tela, sem rolagem horizontal', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await abrirApuracaoSimulada(page, { existente: apuracaoProvisoria() });
+
+    await expect(page.getByTestId('aviso-das-provisorio')).toBeVisible();
+    await expect(page.getByTestId('aviso-aprovacao-bloqueada')).toBeVisible();
+    const estouro = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(estouro).toBeLessThanOrEqual(0);
+  });
+});
+
+test.describe('FRONT-APUR-1 — aviso de início de atividade só com a data nula (PRB-AP-44)', () => {
+  // Janela de agosto/2026 (ago/2025 a jul/2026); `semReceita` lista os meses sem receita (1 a 12).
+  function janelaCom(semReceita: number[]) {
+    return Array.from({ length: 12 }, (_, indice) => {
+      const mes = ((indice + 7) % 12) + 1;
+      const ano = indice + 7 >= 12 ? 2026 : 2025;
+      const tem = !semReceita.includes(mes);
+      return {
+        referencia: `${ano}-${String(mes).padStart(2, '0')}`,
+        mes,
+        ano,
+        receita_nfes: tem ? 25000 : 0,
+        receita_historico: 0,
+        total: tem ? 25000 : 0,
+        periodo_fechado: true,
+      };
+    });
+  }
+
+  const base = { rbt12_metodo: 'janela_12_meses', meses_atividade: null };
+
+  test('data nula e poucos meses de dado: aviso âmbar pedindo a data', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoDetalhada({ ...base, id: 'sem-data', data_inicio_atividade: null, rbt12_mensal: janelaCom([1, 2, 3, 4]) }),
+    });
+
+    await expect(page.getByTestId('aviso-sem-data-inicio')).toContainText('não tem data de início de atividade');
+    await expect(page.getByTestId('aviso-meses-sem-receita')).toHaveCount(0);
+  });
+
+  test('cliente B (início 01/03/2019) com 2 meses sem receita: sem o aviso âmbar, a tela fala dos meses', async ({ page }) => {
+    await abrirApuracaoSimulada(
+      page,
+      { existente: apuracaoDetalhada({ ...base, id: 'cliente-b', data_inicio_atividade: '2019-03-01', rbt12_mensal: janelaCom([2, 5]) }) },
+      7,
+    );
+
+    await expect(page.getByRole('heading', { name: 'Composição da RBT12' })).toBeVisible();
+    await expect(page.getByTestId('aviso-sem-data-inicio')).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('não tem data de início de atividade');
+    const nota = page.getByTestId('aviso-meses-sem-receita');
+    await expect(nota).toContainText('2 meses da janela sem receita');
+    await expect(nota).toContainText('Fevereiro/2026, Maio/2026');
+    await expect(nota).toContainText('entram como zero na RBT12');
+  });
+
+  test('com 1 mês sem receita a frase vai para o singular', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoDetalhada({ ...base, id: 'um-mes', data_inicio_atividade: '2019-03-01', rbt12_mensal: janelaCom([5]) }),
+    });
+
+    await expect(page.getByTestId('aviso-meses-sem-receita')).toContainText('1 mês da janela sem receita (Maio/2026)');
+  });
+
+  test('data preenchida e 12 meses com receita: nenhum aviso', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoDetalhada({ ...base, id: 'completo', data_inicio_atividade: '2019-03-01', rbt12_mensal: janelaCom([]) }),
+    });
+
+    await expect(page.getByRole('heading', { name: 'Composição da RBT12' })).toBeVisible();
+    await expect(page.getByTestId('aviso-sem-data-inicio')).toHaveCount(0);
+    await expect(page.getByTestId('aviso-meses-sem-receita')).toHaveCount(0);
+  });
+
+  test('resposta sem o campo data_inicio_atividade (API antiga) não afirma que falta a data', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoDetalhada({ ...base, id: 'api-antiga', rbt12_mensal: janelaCom([1, 2, 3, 4]) }),
+    });
+
+    await expect(page.getByRole('heading', { name: 'Composição da RBT12' })).toBeVisible();
+    await expect(page.getByTestId('aviso-sem-data-inicio')).toHaveCount(0);
   });
 });

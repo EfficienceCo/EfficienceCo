@@ -13,6 +13,12 @@ import {
   listarApuracoes,
   recalcularApuracao,
 } from '../../../../services/apuracao.service';
+import {
+  MESES,
+  descreverErroApuracao,
+  obterMensagemErro,
+  textoPendenciaFolha,
+} from './mensagens-apuracao';
 
 const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
 const REGIME_SIMPLES_NACIONAL = 'simples_nacional';
@@ -21,67 +27,8 @@ const REGIME_SIMPLES_NACIONAL = 'simples_nacional';
 // a janela anterior era ano atual - 4 e escondia competências válidas.
 const ANO_MINIMO_APURACAO = 2020;
 
-const MESES = [
-  { value: 1, label: 'Janeiro' },
-  { value: 2, label: 'Fevereiro' },
-  { value: 3, label: 'Março' },
-  { value: 4, label: 'Abril' },
-  { value: 5, label: 'Maio' },
-  { value: 6, label: 'Junho' },
-  { value: 7, label: 'Julho' },
-  { value: 8, label: 'Agosto' },
-  { value: 9, label: 'Setembro' },
-  { value: 10, label: 'Outubro' },
-  { value: 11, label: 'Novembro' },
-  { value: 12, label: 'Dezembro' },
-];
-
 const MENSAGEM_ERRO_EDICAO =
   'Informe um valor válido e, se ele for diferente do calculado, um motivo para a edição.';
-
-function obterMensagemErro(error, fallback = 'Não foi possível processar a solicitação.') {
-  const codigo = error?.response?.data?.erro;
-  if (codigo === 'FOLHA_PENDENTE') {
-    return 'Aguarde a confirmação da folha pelo agente antes de aprovar o DAS.';
-  }
-
-  return (
-    codigo ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
-}
-
-function obterCodigoErro(error) {
-  const mensagem = error?.response?.data?.erro;
-
-  if (mensagem === 'FATOR_R_SEM_FOLHA') {
-    return 'FATOR_R_SEM_FOLHA';
-  }
-
-  if (mensagem === 'REGIME_NAO_SUPORTADO' || mensagem === 'Regime tributário não suportado') {
-    return 'REGIME_NAO_SUPORTADO';
-  }
-
-  if (mensagem === 'COMPETENCIA_NAO_FECHADA') {
-    return 'COMPETENCIA_NAO_FECHADA';
-  }
-
-  return null;
-}
-
-// competencia_maxima vem do backend como AAAA-MM (#497).
-function formatarCompetenciaMaxima(competencia) {
-  if (typeof competencia !== 'string') {
-    return '';
-  }
-
-  const [ano, mes] = competencia.split('-');
-  const rotulo = MESES[Number(mes) - 1]?.label;
-
-  return rotulo && ano ? `${rotulo}/${ano}` : '';
-}
 
 function obterValorExibido(apuracao) {
   return apuracao?.valor_editado ?? apuracao?.valor_calculado;
@@ -241,6 +188,73 @@ function Spinner() {
       aria-hidden="true"
       className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-700"
     />
+  );
+}
+
+const ICONES_ERRO = {
+  alerta: (
+    <>
+      <path d="M12 9v4" />
+      <path d="M12 16.5h.01" />
+      <path d="M10.3 3.9 2.6 17a1.8 1.8 0 0 0 1.6 2.7h15.6a1.8 1.8 0 0 0 1.6-2.7L13.7 3.9a1.8 1.8 0 0 0-3.4 0Z" />
+    </>
+  ),
+  recusa: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 8l8 8M16 8l-8 8" />
+    </>
+  ),
+  relogio: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
+};
+
+// Um cartão para todo erro do cálculo: com título quando a tela conhece o erro
+// (texto em português do mensagens-apuracao.js), faixa vermelha simples quando não.
+function CartaoErroApuracao({ erro }) {
+  if (!erro.titulo) {
+    return (
+      <section
+        role="alert"
+        data-testid="erro-apuracao"
+        className="rounded-xl border border-rose-200 bg-rose-50 p-5 shadow-sm"
+      >
+        <p className="text-sm font-medium text-rose-800">{erro.mensagem}</p>
+      </section>
+    );
+  }
+
+  const ambar = erro.tom === 'ambar';
+
+  return (
+    <section
+      role="alert"
+      data-testid="erro-apuracao"
+      className={`flex gap-3 rounded-xl border p-5 shadow-sm ${
+        ambar ? 'border-amber-200 bg-amber-50' : 'border-rose-200 bg-rose-50'
+      }`}
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={`mt-0.5 h-5 w-5 shrink-0 ${ambar ? 'text-amber-600' : 'text-rose-600'}`}
+      >
+        {ICONES_ERRO[erro.icone] || ICONES_ERRO.alerta}
+      </svg>
+      <div>
+        <p className={`font-semibold ${ambar ? 'text-amber-800' : 'text-rose-800'}`}>{erro.titulo}</p>
+        <p className="mt-1 text-sm text-zinc-700">{erro.mensagem}</p>
+      </div>
+    </section>
   );
 }
 
@@ -441,11 +455,12 @@ export default function ApuracoesPage() {
       setMotivo('');
       setErroEdicao('');
     } catch (error) {
-      setErro({
-        codigo: obterCodigoErro(error),
-        mensagem: obterMensagemErro(error),
-        competenciaMaxima: error?.response?.data?.competencia_maxima,
-      });
+      setErro(
+        descreverErroApuracao(
+          error,
+          'Não foi possível calcular o DAS. Tente novamente; se o problema continuar, fale com o suporte.',
+        ),
+      );
     } finally {
       setLoading(false);
     }
@@ -457,6 +472,11 @@ export default function ApuracoesPage() {
 
     if (!Number.isFinite(novo) || novo < 0) {
       setErroEdicao(MENSAGEM_ERRO_EDICAO);
+      return;
+    }
+
+    if (Math.round(novo * 100) / 100 !== novo) {
+      setErroEdicao('Use no máximo duas casas decimais.');
       return;
     }
 
@@ -638,7 +658,13 @@ export default function ApuracoesPage() {
   // DAS provisório: fator_r sentinela sem folha12 — não mostrar "Fator R 0%"
   // nem liberar aprovação até o recálculo (#619 / review PR #633).
   const apuracaoProvisoriaSemFolha = apuracao?.fator_r != null && apuracao?.folha12 == null;
-  const folhaAguardandoAgente = apuracaoProvisoriaSemFolha;
+  // `bloqueio_folha` é o corpo do 409 FOLHA_PENDENTE que a aprovação devolveria
+  // agora (DAS-3): vem também quando o DAS não é provisório (falha de envio do
+  // agente, folha que mudou depois do cálculo). A tela trava o botão pela mesma
+  // regra da API e mostra o motivo, em vez de deixar o contador levar o 409.
+  const bloqueioFolha = statusRascunho ? apuracao?.bloqueio_folha ?? null : null;
+  const aprovacaoBloqueada = apuracaoProvisoriaSemFolha || Boolean(bloqueioFolha);
+  const orientacaoFolha = textoPendenciaFolha(bloqueioFolha);
   const mostrarFatorR =
     Boolean(apuracao) &&
     apuracao.fator_r !== null &&
@@ -654,13 +680,22 @@ export default function ApuracoesPage() {
   const historicoEdicoes = Array.isArray(apuracao?.historico_edicoes) ? apuracao.historico_edicoes : [];
   const rbt12Mensal = Array.isArray(apuracao?.rbt12_mensal) ? apuracao.rbt12_mensal : [];
   const rbt12Proporcional = apuracao?.rbt12_metodo === 'proporcional_inicio_atividade';
-  // Sem data de início e com menos de 12 meses de dado: o DAS pode estar abaixo
-  // do devido se a empresa for nova (BUG-APUR-08).
-  const mesesComDado = rbt12Mensal.filter(
-    (item) => Number(item.receita_nfes) > 0 || Number(item.receita_historico) > 0,
-  ).length;
-  const semDataInicioComJanelaCurta =
-    apuracao?.rbt12_metodo === 'janela_12_meses' && rbt12Mensal.length > 0 && mesesComDado < 12;
+  const mesTemReceita = (item) =>
+    Number(item.receita_nfes) > 0 || Number(item.receita_historico) > 0;
+  const mesesComDado = rbt12Mensal.filter(mesTemReceita).length;
+  const janelaCheia = apuracao?.rbt12_metodo === 'janela_12_meses' && rbt12Mensal.length > 0;
+  // O aviso de "sem data de início" só vale quando o cadastro está sem a data
+  // (null). `undefined` é resposta de API antiga: sem certeza, sem aviso. Com
+  // menos de 12 meses de dado, o DAS pode estar abaixo do devido se a empresa
+  // for nova (BUG-APUR-08).
+  const dataInicioAtividade = apuracao?.data_inicio_atividade;
+  const semDataInicioComJanelaCurta = janelaCheia && dataInicioAtividade === null && mesesComDado < 12;
+  // Com a data preenchida e a empresa já com 12 meses ou mais, mês sem receita
+  // na janela é só mês zerado: entra como zero na RBT12 e o contador deve saber.
+  const mesesSemReceita =
+    janelaCheia && typeof dataInicioAtividade === 'string'
+      ? rbt12Mensal.filter((item) => !mesTemReceita(item))
+      : [];
   const notasConsideradas = Array.isArray(apuracao?.notas_fiscais?.consideradas)
     ? apuracao.notas_fiscais.consideradas
     : [];
@@ -780,89 +815,7 @@ export default function ApuracoesPage() {
           </section>
         ) : null}
 
-        {!aguardandoSelecaoCliente && erro?.codigo === 'FATOR_R_SEM_FOLHA' ? (
-          <section className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="mt-0.5 h-5 w-5 shrink-0 text-amber-600"
-            >
-              <path d="M12 9v4" />
-              <path d="M12 16.5h.01" />
-              <path d="M10.3 3.9 2.6 17a1.8 1.8 0 0 0 1.6 2.7h15.6a1.8 1.8 0 0 0 1.6-2.7L13.7 3.9a1.8 1.8 0 0 0-3.4 0Z" />
-            </svg>
-            <div>
-              <p className="font-semibold text-amber-800">Não foi possível calcular o Fator R</p>
-              <p className="mt-1 text-sm text-zinc-700">
-                Importe as folhas de pagamento dos 12 meses anteriores à competência e tente
-                calcular novamente.
-              </p>
-            </div>
-          </section>
-        ) : null}
-
-        {!aguardandoSelecaoCliente && erro?.codigo === 'REGIME_NAO_SUPORTADO' ? (
-          <section className="flex gap-3 rounded-xl border border-rose-200 bg-rose-50 p-5 shadow-sm">
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="mt-0.5 h-5 w-5 shrink-0 text-rose-600"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <path d="M8 8l8 8M16 8l-8 8" />
-            </svg>
-            <div>
-              <p className="font-semibold text-rose-800">Regime não suportado</p>
-              <p className="mt-1 text-sm text-zinc-700">Este cliente não está no Simples Nacional.</p>
-            </div>
-          </section>
-        ) : null}
-
-        {!aguardandoSelecaoCliente && erro?.codigo === 'COMPETENCIA_NAO_FECHADA' ? (
-          <section className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="mt-0.5 h-5 w-5 shrink-0 text-amber-600"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 7v5l3 2" />
-            </svg>
-            <div>
-              <p className="font-semibold text-amber-800">Competência ainda não fechou</p>
-              <p className="mt-1 text-sm text-zinc-700">
-                O DAS só pode ser apurado depois que o mês termina — a receita e a RBT12 de um
-                período em aberto ficariam incompletas. Escolha uma competência até{' '}
-                {formatarCompetenciaMaxima(erro.competenciaMaxima) || 'o mês passado'}.
-              </p>
-            </div>
-          </section>
-        ) : null}
-
-        {!aguardandoSelecaoCliente &&
-        erro &&
-        erro.codigo !== 'FATOR_R_SEM_FOLHA' &&
-        erro.codigo !== 'REGIME_NAO_SUPORTADO' &&
-        erro.codigo !== 'COMPETENCIA_NAO_FECHADA' ? (
-          <section className="rounded-xl border border-rose-200 bg-rose-50 p-5 shadow-sm">
-            <p className="text-sm font-medium text-rose-800">{erro.mensagem}</p>
-          </section>
-        ) : null}
+        {!aguardandoSelecaoCliente && erro ? <CartaoErroApuracao erro={erro} /> : null}
 
         {apuracao ? (
           <section className="rounded-xl border border-zinc-200 bg-white p-6 shadow-sm">
@@ -1011,12 +964,55 @@ export default function ApuracoesPage() {
               </div>
             </div>
 
-            <div className="mt-5 flex flex-wrap items-baseline justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 p-5">
-              <span className="text-xs font-semibold text-sky-800">Valor do DAS</span>
-              <span className="font-mono text-3xl font-semibold tracking-tight text-sky-900">
+            <div
+              className={`mt-5 flex flex-wrap items-baseline justify-between gap-3 rounded-xl border p-5 ${
+                apuracaoProvisoriaSemFolha ? 'border-amber-300 bg-amber-50' : 'border-sky-200 bg-sky-50'
+              }`}
+            >
+              <span
+                className={`text-xs font-semibold ${
+                  apuracaoProvisoriaSemFolha ? 'text-amber-900' : 'text-sky-800'
+                }`}
+              >
+                Valor do DAS
+                {apuracaoProvisoriaSemFolha ? (
+                  <span
+                    data-testid="selo-das-provisorio"
+                    className="ml-2 rounded-full bg-amber-200 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-amber-900"
+                  >
+                    Provisório
+                  </span>
+                ) : null}
+              </span>
+              <span
+                className={`font-mono text-3xl font-semibold tracking-tight ${
+                  apuracaoProvisoriaSemFolha ? 'text-amber-900' : 'text-sky-900'
+                }`}
+              >
                 {formatarValor(obterValorExibido(apuracao))}
               </span>
             </div>
+
+            {apuracaoProvisoriaSemFolha ? (
+              <div
+                role="status"
+                data-testid="aviso-das-provisorio"
+                className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+              >
+                <p className="font-semibold">Este valor é provisório: não aprove nem pague.</p>
+                <p className="mt-1">
+                  A folha de pagamento dos 12 meses anteriores ainda não está confirmada, então o Fator R
+                  não pôde ser calculado. O sistema usou o pior caso, a tabela do Anexo V (a mais alta).
+                  Com a folha completa, o valor definitivo pode ser menor.
+                </p>
+                <p className="mt-3 font-semibold">O que fazer</p>
+                <p className="mt-1">{orientacaoFolha}</p>
+                <p className="mt-1">
+                  Quando a folha estiver confirmada, clique em <strong>Recalcular</strong> para refazer o
+                  DAS com o Fator R.
+                </p>
+              </div>
+            ) : null}
           </section>
         ) : null}
 
@@ -1050,6 +1046,19 @@ export default function ApuracoesPage() {
               >
                 Este cliente não tem data de início de atividade. Se a empresa tem menos de 13 meses, o
                 DAS pode estar abaixo do devido — informe a data em Clientes.
+              </div>
+            ) : null}
+            {mesesSemReceita.length > 0 ? (
+              <div
+                role="status"
+                data-testid="aviso-meses-sem-receita"
+                className="border-b border-sky-200 bg-sky-50 px-6 py-3 text-xs text-sky-900"
+              >
+                {mesesSemReceita.length === 1
+                  ? '1 mês da janela sem receita'
+                  : `${mesesSemReceita.length} meses da janela sem receita`}{' '}
+                ({mesesSemReceita.map((item) => formatarReferencia(item)).join(', ')}): entram como zero na
+                RBT12. Se a empresa teve receita nesses meses, lance as notas ou o histórico em Clientes.
               </div>
             ) : null}
 
@@ -1298,6 +1307,17 @@ export default function ApuracoesPage() {
               <p className="text-sm font-semibold text-emerald-700">
                 Aprovado por {obterNomeAprovador(apuracao, user)} em {formatarDataHora(apuracao.aprovado_em)}
               </p>
+            ) : aprovacaoBloqueada ? (
+              <p
+                role="status"
+                data-testid="aviso-aprovacao-bloqueada"
+                className="min-w-0 flex-1 basis-64 text-sm text-amber-800"
+              >
+                <strong>Aprovação bloqueada.</strong>{' '}
+                {apuracaoProvisoriaSemFolha
+                  ? 'Enquanto o DAS for provisório ele não pode ser aprovado. Veja o que fazer no aviso acima.'
+                  : orientacaoFolha}
+              </p>
             ) : (
               <p className="text-sm text-zinc-500">Revise os dados acima antes de aprovar este DAS.</p>
             )}
@@ -1316,12 +1336,8 @@ export default function ApuracoesPage() {
               <button
                 type="button"
                 onClick={handleAbrirAprovar}
-                disabled={statusAprovado || folhaAguardandoAgente}
-                title={
-                  folhaAguardandoAgente
-                    ? 'Aguarde a confirmação da folha pelo agente antes de aprovar.'
-                    : undefined
-                }
+                disabled={statusAprovado || aprovacaoBloqueada}
+                title={aprovacaoBloqueada ? 'Aprovação bloqueada: veja o motivo ao lado.' : undefined}
                 className="rounded-md bg-zinc-900 px-5 py-2 text-sm font-medium text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500 disabled:opacity-70"
               >
                 Aprovar DAS

@@ -313,6 +313,7 @@ describe("QA-F 2026-10-12 — via dispararApuracao (filtrarNotasAtivas + janela,
         lte() { return builder; },
         in() { return builder; },
         order() { return builder; },
+        range() { return builder; }, // coletarPaginas (DAS-4): a página única vem inteira, com menos de 1.000 linhas
         maybeSingle() { return Promise.resolve(respostas[tabela]?.maybeSingle ?? { data: null, error: null }); },
         single() { return Promise.resolve({ data: { id: "apuracao-1", ...builder.ultimo }, error: null }); },
         then(resolve, reject) {
@@ -372,6 +373,8 @@ describe("QA-F 2026-10-12 — via dispararApuracao (filtrarNotasAtivas + janela,
     assert.equal(res.body.receita_mes, 30000); // com a cancelada (35.000) o DAS seria 1.862,00
     assert.equal(res.body.rbt12_usado, 300000);
     assert.equal(res.body.valor_calculado, 1596);
+    // FRONT-APUR-1: a resposta traz a data do cadastro (a tela só avisa "sem data" quando ela é null).
+    assert.equal(res.body.data_inicio_atividade, "2019-03-01");
     assert.equal(inseridos[0].valor_calculado, 1596);
     assert.equal(inseridos[0].folha_status, null);
   });
@@ -399,7 +402,23 @@ describe("QA-F 2026-10-12 — via dispararApuracao (filtrarNotasAtivas + janela,
     });
 
     assert.equal(res.statusCode, 422);
-    assert.deepEqual(res.body, { erro: "PERIODO_ANTERIOR_AO_INICIO_ATIVIDADE" });
+    // FRONT-APUR-1: o 422 leva a data do cadastro para a tela dizer "anterior ao início (15/06/2026)".
+    assert.deepEqual(res.body, {
+      erro: "PERIODO_ANTERIOR_AO_INICIO_ATIVIDADE",
+      data_inicio_atividade: "2026-06-15",
+    });
+  });
+
+  it("FRONT-APUR-1: cadastro sem data de início devolve data_inicio_atividade null na criação (a tela só avisa 'sem data' nesse caso)", async () => {
+    const res = await disparar({
+      cliente: { ...cliente5, data_inicio_atividade: null },
+      notas: notas5,
+      mes: 9,
+      ano: 2026,
+    });
+
+    assert.equal(res.statusCode, 201);
+    assert.equal(res.body.data_inicio_atividade, null);
   });
 
   // Cenário 9 pela rota: exercita coletarFolha12 (soma base_calculo + fgts de folha_calculos) com os
