@@ -527,7 +527,7 @@ export default function FiscalPage() {
           </Link>
           <h1 className="mt-1 text-2xl font-semibold text-zinc-900">Escrituração fiscal (NF-e)</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            Lançamentos de NFe registrados automaticamente pelo agente.
+            Lançamentos de NF-e registrados automaticamente pelo agente.
           </p>
         </div>
 
@@ -564,7 +564,7 @@ export default function FiscalPage() {
         // Entrada é crédito e saída é débito de imposto: nunca somados num card só.
         <section className="grid gap-4 lg:grid-cols-3">
           <CardResumo
-            titulo="Total de NFes processadas"
+            titulo="Total de NF-e processadas"
             valor={resumo?.total_nfe ?? 0}
             detalhe={`${resumo?.entradas?.quantidade ?? 0} entradas · ${resumo?.saidas?.quantidade ?? 0} saídas`}
             isLoading={isLoadingResumo}
@@ -709,7 +709,7 @@ export default function FiscalPage() {
               <thead className="bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-600">
                 <tr>
                   <th className="px-4 py-3">Data emissão</th>
-                  <th className="px-4 py-3">Chave NFe</th>
+                  <th className="px-4 py-3">Chave da NF-e</th>
                   <th className="px-4 py-3">Tipo</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">CNPJ/CPF emitente</th>
