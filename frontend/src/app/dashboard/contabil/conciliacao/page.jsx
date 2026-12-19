@@ -57,6 +57,11 @@ const STATUS_CONCILIACAO_META = {
   },
 };
 
+// Mesmos tetos do backend (texto-conciliacao.util.js): o modal barra antes de
+// enviar, em vez de deixar o 400 da API chegar com o nome do campo em snake_case.
+const DESCRICAO_MAXIMO = 500;
+const CATEGORIA_MAXIMO = 100;
+
 function obterMensagemErro(error, fallback = 'Não foi possível processar a solicitação.') {
   return (
     error?.response?.data?.erro ||
@@ -64,6 +69,50 @@ function obterMensagemErro(error, fallback = 'Não foi possível processar a sol
     error?.message ||
     fallback
   );
+}
+
+function rotuloMesAno(mes, ano) {
+  const nome = MESES.find((item) => item.value === mes)?.label;
+  return nome ? `${nome}/${ano}` : `${String(mes).padStart(2, '0')}/${ano}`;
+}
+
+// Erro de upload com o período do arquivo, quando o backend recusa o OFX por
+// ser de outro mês (400 com `periodo_arquivo`): a tela oferece "Ir para
+// <mês>/<ano>" em vez de deixar o usuário preso no período errado.
+function obterErroUpload(error) {
+  const periodo = error?.response?.data?.periodo_arquivo;
+  const periodoValido =
+    Number.isInteger(periodo?.mes) && periodo.mes >= 1 && periodo.mes <= 12 && Number.isInteger(periodo?.ano);
+
+  return {
+    mensagem: obterMensagemErro(error, 'Não foi possível enviar o extrato bancário.'),
+    periodoArquivo: periodoValido ? { mes: periodo.mes, ano: periodo.ano } : null,
+  };
+}
+
+function normalizarExtrato(dados) {
+  const conciliacao = dados?.conciliacao?.id
+    ? { id: dados.conciliacao.id, status: dados.conciliacao.status, criadoEm: dados.conciliacao.criado_em }
+    : null;
+
+  return {
+    extratoId: dados?.extrato_id,
+    banco: dados?.banco,
+    conta: dados?.conta,
+    totalTransacoes: dados?.total_transacoes ?? 0,
+    enviadoEm: dados?.enviado_em,
+    conciliacao,
+  };
+}
+
+// "1 transação" / "2 transações".
+function pluralTransacoes(quantidade) {
+  return `${quantidade} ${quantidade === 1 ? 'transação' : 'transações'}`;
+}
+
+function dataNoPeriodo(dataIso, mes, ano) {
+  const match = /^(\d{4})-(\d{2})-\d{2}/.exec(String(dataIso || ''));
+  return Boolean(match) && Number(match[1]) === ano && Number(match[2]) === mes;
 }
 
 function normalizarLista(payload) {
@@ -106,9 +155,15 @@ function obterNomeCliente(cliente) {
   return cliente?.nome || cliente?.razao_social || cliente?.email || obterIdCliente(cliente);
 }
 
-function obterAnosDisponiveis() {
+// Últimos 5 anos, mais o ano selecionado se ele estiver fora dessa janela (o
+// atalho "Ir para <mês>/<ano>" do erro de período pode levar a um ano antigo).
+function obterAnosDisponiveis(anoSelecionado) {
   const anoAtual = new Date().getFullYear();
-  return [anoAtual, anoAtual - 1, anoAtual - 2, anoAtual - 3, anoAtual - 4];
+  const anos = [anoAtual, anoAtual - 1, anoAtual - 2, anoAtual - 3, anoAtual - 4];
+  if (Number.isInteger(anoSelecionado) && !anos.includes(anoSelecionado)) {
+    anos.push(anoSelecionado);
+  }
+  return anos.sort((a, b) => b - a);
 }
 
 function obterMesAnoAtual() {
@@ -341,7 +396,11 @@ export default function ConciliacaoPage() {
   const [extrato, setExtrato] = useState(null);
   const [isUploadingExtrato, setIsUploadingExtrato] = useState(false);
   const [isLoadingExtrato, setIsLoadingExtrato] = useState(false);
-  const [erroUpload, setErroUpload] = useState('');
+  // { mensagem, periodoArquivo } ou null (ver obterErroUpload).
+  const [erroUpload, setErroUpload] = useState(null);
+  // Aviso informativo da área do extrato (importação parcial, troca de período).
+  const [avisoExtrato, setAvisoExtrato] = useState('');
+  const [avisoLancamento, setAvisoLancamento] = useState('');
 
   const [isModalLancamentoAberto, setIsModalLancamentoAberto] = useState(false);
   const [formData, setFormData] = useState(FORM_INICIAL);
@@ -361,7 +420,7 @@ export default function ConciliacaoPage() {
   const [isIniciandoConciliacao, setIsIniciandoConciliacao] = useState(false);
   const [erroIniciar, setErroIniciar] = useState('');
 
-  const anosDisponiveis = useMemo(obterAnosDisponiveis, []);
+  const anosDisponiveis = useMemo(() => obterAnosDisponiveis(filtroAno), [filtroAno]);
 
   const clientesOrdenados = useMemo(
     () =>
@@ -388,9 +447,15 @@ export default function ConciliacaoPage() {
   }, []);
 
   const requisicaoIdRef = useRef(0);
+  // true enquanto um carregarDados() ainda não terminou. Criar/excluir invalida
+  // a carga em voo (requisicaoIdRef) e, nesse caso, precisa recarregar: senão
+  // a carga invalidada nunca desliga o "Carregando lançamentos..." e a tela
+  // fica presa (achado ao testar a FRONT-CONC-1).
+  const carregandoDadosRef = useRef(false);
 
   const carregarDados = useCallback(async () => {
     const idRequisicao = (requisicaoIdRef.current += 1);
+    carregandoDadosRef.current = true;
 
     setIsLoadingLancamentos(true);
     setErroLancamentos('');
@@ -435,6 +500,7 @@ export default function ConciliacaoPage() {
       }
     } finally {
       if (idRequisicao === requisicaoIdRef.current) {
+        carregandoDadosRef.current = false;
         setIsLoadingLancamentos(false);
         setIsLoadingConciliacoes(false);
       }
@@ -463,7 +529,7 @@ export default function ConciliacaoPage() {
     const idRequisicao = (requisicaoExtratoIdRef.current += 1);
 
     setExtrato(null);
-    setErroUpload('');
+    setErroUpload(null);
 
     if (!clienteIdEfetivo) {
       return;
@@ -479,13 +545,7 @@ export default function ConciliacaoPage() {
 
         const extratoAtual = resultado?.extrato;
         if (extratoAtual) {
-          setExtrato({
-            extratoId: extratoAtual.extrato_id,
-            banco: extratoAtual.banco,
-            conta: extratoAtual.conta,
-            totalTransacoes: extratoAtual.total_transacoes ?? 0,
-            enviadoEm: extratoAtual.enviado_em,
-          });
+          setExtrato(normalizarExtrato(extratoAtual));
         }
       })
       .catch((error) => {
@@ -493,9 +553,10 @@ export default function ConciliacaoPage() {
           return;
         }
 
-        setErroUpload(
-          obterMensagemErro(error, 'Não foi possível recuperar o extrato enviado para este período.'),
-        );
+        setErroUpload({
+          mensagem: obterMensagemErro(error, 'Não foi possível recuperar o extrato enviado para este período.'),
+          periodoArquivo: null,
+        });
       })
       .finally(() => {
         if (idRequisicao === requisicaoExtratoIdRef.current) {
@@ -511,6 +572,7 @@ export default function ConciliacaoPage() {
 
     if (isAdminEfficience && !clienteId) {
       requisicaoIdRef.current += 1;
+      carregandoDadosRef.current = false;
       setLancamentos([]);
       setIsLoadingLancamentos(false);
       setErroLancamentos('');
@@ -525,6 +587,7 @@ export default function ConciliacaoPage() {
 
   function abrirModalLancamento(event) {
     modalLancamento.gatilhoRef.current = event.currentTarget;
+    setAvisoLancamento('');
     setFormData(FORM_INICIAL);
     setErroFormulario('');
     setIsModalLancamentoAberto(true);
@@ -554,6 +617,16 @@ export default function ConciliacaoPage() {
 
     if (!formData.data_lancamento || !descricao) {
       setErroFormulario('Preencha data e descrição.');
+      return;
+    }
+
+    if (descricao.length > DESCRICAO_MAXIMO) {
+      setErroFormulario(`A descrição pode ter no máximo ${DESCRICAO_MAXIMO} caracteres.`);
+      return;
+    }
+
+    if (categoria.length > CATEGORIA_MAXIMO) {
+      setErroFormulario(`A categoria pode ter no máximo ${CATEGORIA_MAXIMO} caracteres.`);
       return;
     }
 
@@ -589,10 +662,25 @@ export default function ConciliacaoPage() {
       // criação: sem isso, uma resposta antiga que só resolve depois (ex.:
       // troca de mês/ano ainda carregando) sobrescreve a lista e apaga o
       // lançamento recém-criado da tela, mesmo com ele já salvo no backend.
+      // Se havia carga em voo, recarrega o período (já com o lançamento novo).
+      const haviaCargaEmVoo = carregandoDadosRef.current;
       requisicaoIdRef.current += 1;
-      setLancamentos((atual) => [criado, ...atual]);
+      // Lançamento de outro mês não entra na lista do período filtrado: entraria
+      // na tela e liberaria "Nova conciliação" sem nada para conciliar no mês.
+      const dataCriada = criado?.data_lancamento ?? formData.data_lancamento;
+      if (dataNoPeriodo(dataCriada, filtroMes, filtroAno)) {
+        setLancamentos((atual) => [criado, ...atual]);
+      } else {
+        const [anoCriado, mesCriado] = String(dataCriada).split('-').map(Number);
+        setAvisoLancamento(
+          `Lançamento salvo em ${formatarData(dataCriada)}. Ele aparece ao filtrar ${rotuloMesAno(mesCriado, anoCriado)}.`,
+        );
+      }
       setIsModalLancamentoAberto(false);
       setFormData(FORM_INICIAL);
+      if (haviaCargaEmVoo) {
+        carregarDados();
+      }
     } catch (error) {
       setErroFormulario(obterMensagemErro(error, 'Não foi possível salvar o lançamento.'));
     } finally {
@@ -630,10 +718,14 @@ export default function ConciliacaoPage() {
 
       // Mesma razão do criar: invalida um carregarDados() ainda em voo pra
       // ele não trazer de volta o lançamento que acabou de ser excluído.
+      const haviaCargaEmVoo = carregandoDadosRef.current;
       requisicaoIdRef.current += 1;
       setLancamentos((atual) => atual.filter((item) => item.id !== lancamentoParaDeletar.id));
       setIsDeleteModalAberto(false);
       setLancamentoParaDeletar(null);
+      if (haviaCargaEmVoo) {
+        carregarDados();
+      }
     } catch (error) {
       setErroDelete(obterMensagemErro(error, 'Não foi possível excluir o lançamento.'));
     } finally {
@@ -654,24 +746,52 @@ export default function ConciliacaoPage() {
     }
 
     setIsUploadingExtrato(true);
-    setErroUpload('');
+    setErroUpload(null);
+    setAvisoExtrato('');
 
     try {
       const resultado = await uploadExtrato(clienteIdEfetivo, arquivo, filtroMes, filtroAno);
 
-      setExtrato({
-        extratoId: resultado?.extrato_id,
-        banco: resultado?.banco,
-        conta: resultado?.conta,
-        totalTransacoes: resultado?.total_transacoes ?? 0,
-        enviadoEm: new Date().toISOString(),
-      });
+      setExtrato(normalizarExtrato({ ...resultado, enviado_em: new Date().toISOString(), conciliacao: null }));
+
+      // O backend importa só as linhas novas: as que já estavam em outro extrato
+      // da mesma conta (extratos que se sobrepõem) e as de valor 0 ficam de fora.
+      const jaImportadas = resultado?.ignoradas?.ja_importadas ?? 0;
+      const valorZero = resultado?.ignoradas?.valor_zero ?? 0;
+      const ignoradas = [
+        jaImportadas > 0 ? `${pluralTransacoes(jaImportadas)} já importada${jaImportadas === 1 ? '' : 's'} em outro extrato desta conta` : '',
+        valorZero > 0 ? `${pluralTransacoes(valorZero)} de valor R$ 0,00` : '',
+      ].filter(Boolean);
+      if (ignoradas.length > 0) {
+        setAvisoExtrato(`Ficaram de fora: ${ignoradas.join(' e ')}.`);
+      }
     } catch (error) {
-      setExtrato(null);
-      setErroUpload(obterMensagemErro(error, 'Não foi possível enviar o extrato bancário.'));
+      // O extrato que já estava na tela fica: ele continua gravado (o backend
+      // não mexe nele quando recusa o arquivo novo), e apagá-lo fazia a tela
+      // dizer "Nenhum extrato enviado" ao lado do 409 "já foi importado"
+      // (FRONT-CONC-1). Para não parecer que o arquivo novo entrou (motivo do
+      // #602), o erro nomeia o arquivo recusado.
+      setErroUpload({ ...obterErroUpload(error), arquivoNome: arquivo.name });
     } finally {
       setIsUploadingExtrato(false);
     }
+  }
+
+  function limparAvisos() {
+    setAvisoExtrato('');
+    setAvisoLancamento('');
+  }
+
+  // Atalho do erro de período: só troca o filtro (o que recarrega lançamentos,
+  // sessões e extrato do mês do arquivo). O reenvio fica com o usuário: o input
+  // já foi limpo e reenviar sem ele pedir seria uma ação que ele não fez.
+  function irParaPeriodoDoArquivo(periodo) {
+    limparAvisos();
+    setFiltroMes(periodo.mes);
+    setFiltroAno(periodo.ano);
+    setAvisoExtrato(
+      `Período alterado para ${rotuloMesAno(periodo.mes, periodo.ano)}. Envie o arquivo OFX de novo para importá-lo neste período.`,
+    );
   }
 
   async function handleNovaConciliacao() {
@@ -708,7 +828,34 @@ export default function ConciliacaoPage() {
   }
 
   const aguardandoSelecaoCliente = isAdminEfficience && !clienteId;
-  const podeIniciarConciliacao = Boolean(extrato?.extratoId) && lancamentos.length > 0;
+  const extratoConciliado = Boolean(extrato?.conciliacao);
+  const extratoLivre = Boolean(extrato?.extratoId) && !extratoConciliado;
+  const podeIniciarConciliacao = extratoLivre && lancamentos.length > 0;
+  const periodoSelecionado = rotuloMesAno(filtroMes, filtroAno);
+
+  // Por que "Nova conciliação" não aparece com extrato na tela: extrato já
+  // conciliado, ou mês sem lançamentos (a conciliação compara os dois). A tela
+  // diz o motivo e o que fazer, em vez de sumir com o botão. Sem extrato, o
+  // card do extrato já explica. Nada aparece enquanto o período carrega ou se falhou.
+  const dadosDoPeriodoProntos =
+    !isLoadingExtrato && !isUploadingExtrato && !isLoadingLancamentos && !erroLancamentos;
+  let motivoSemConciliacao = null;
+  if (dadosDoPeriodoProntos && !podeIniciarConciliacao) {
+    if (extratoConciliado) {
+      motivoSemConciliacao = {
+        tipo: 'conciliado',
+        texto:
+          extrato.conciliacao.status === 'concluida'
+            ? `O extrato de ${periodoSelecionado} já foi conciliado. Para conciliar outra conta, envie o extrato OFX dela.`
+            : `O extrato de ${periodoSelecionado} já tem uma conciliação em andamento. Continue por "Ver conciliação".`,
+      };
+    } else if (extratoLivre && lancamentos.length === 0) {
+      motivoSemConciliacao = {
+        tipo: 'sem-lancamentos',
+        texto: `Para iniciar a conciliação, cadastre os lançamentos de ${periodoSelecionado}: ela compara as transações do extrato com os lançamentos do escritório, e este período ainda não tem nenhum.`,
+      };
+    }
+  }
 
   return (
     <>
@@ -730,7 +877,10 @@ export default function ConciliacaoPage() {
                 <span className="text-sm font-medium text-zinc-700">Cliente</span>
                 <select
                   value={clienteId}
-                  onChange={(event) => setClienteId(event.target.value)}
+                  onChange={(event) => {
+                    limparAvisos();
+                    setClienteId(event.target.value);
+                  }}
                   disabled={isLoadingClientes || Boolean(erroClientes)}
                   className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"
                 >
@@ -753,7 +903,10 @@ export default function ConciliacaoPage() {
               <span className="text-sm font-medium text-zinc-700">Mês</span>
               <select
                 value={filtroMes}
-                onChange={(event) => setFiltroMes(Number(event.target.value))}
+                onChange={(event) => {
+                  limparAvisos();
+                  setFiltroMes(Number(event.target.value));
+                }}
                 className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200"
               >
                 {MESES.map((mes) => (
@@ -768,7 +921,10 @@ export default function ConciliacaoPage() {
               <span className="text-sm font-medium text-zinc-700">Ano</span>
               <select
                 value={filtroAno}
-                onChange={(event) => setFiltroAno(Number(event.target.value))}
+                onChange={(event) => {
+                  limparAvisos();
+                  setFiltroAno(Number(event.target.value));
+                }}
                 className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200"
               >
                 {anosDisponiveis.map((ano) => (
@@ -818,6 +974,15 @@ export default function ConciliacaoPage() {
                   + Adicionar lançamento
                 </button>
               </header>
+
+              {avisoLancamento ? (
+                <p
+                  role="status"
+                  className="m-5 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900"
+                >
+                  {avisoLancamento}
+                </p>
+              ) : null}
 
               {erroLancamentos ? (
                 <p className="m-5 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
@@ -913,8 +1078,36 @@ export default function ConciliacaoPage() {
               />
 
               {erroUpload ? (
-                <p className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
-                  {erroUpload}
+                <div
+                  role="alert"
+                  className="mt-3 space-y-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+                >
+                  <p>
+                    {erroUpload.arquivoNome ? (
+                      <strong className="font-semibold">
+                        O arquivo {erroUpload.arquivoNome} não foi importado.{' '}
+                      </strong>
+                    ) : null}
+                    {erroUpload.mensagem}
+                  </p>
+                  {erroUpload.periodoArquivo ? (
+                    <button
+                      type="button"
+                      onClick={() => irParaPeriodoDoArquivo(erroUpload.periodoArquivo)}
+                      className="rounded-md border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 transition hover:bg-rose-100"
+                    >
+                      Ir para {rotuloMesAno(erroUpload.periodoArquivo.mes, erroUpload.periodoArquivo.ano)}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {avisoExtrato ? (
+                <p
+                  role="status"
+                  className="mt-3 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900"
+                >
+                  {avisoExtrato}
                 </p>
               ) : null}
 
@@ -930,10 +1123,28 @@ export default function ConciliacaoPage() {
                 </div>
               ) : extrato ? (
                 <div className="mt-4 space-y-3">
-                  <p className="text-sm font-medium text-emerald-700">
-                    {extrato.totalTransacoes} transaç{extrato.totalTransacoes === 1 ? 'ão' : 'ões'} importada
-                    {extrato.totalTransacoes === 1 ? '' : 's'}
-                  </p>
+                  {extratoConciliado ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ring-1 ${
+                          obterStatusConciliacaoMeta(extrato.conciliacao.status).classes
+                        }`}
+                      >
+                        {extrato.conciliacao.status === 'concluida' ? 'Conciliado' : 'Conciliação em andamento'}
+                      </span>
+                      <p className="text-sm font-medium text-zinc-800">
+                        {pluralTransacoes(extrato.totalTransacoes)} importada
+                        {extrato.totalTransacoes === 1 ? '' : 's'}.{' '}
+                        {extrato.conciliacao.status === 'concluida'
+                          ? 'A conciliação deste extrato foi concluída.'
+                          : 'A conciliação deste extrato está em andamento.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-sm font-medium text-emerald-700">
+                      {pluralTransacoes(extrato.totalTransacoes)} importada{extrato.totalTransacoes === 1 ? '' : 's'}
+                    </p>
+                  )}
                   <dl className="grid gap-2 text-sm text-zinc-700 sm:grid-cols-3">
                     <div>
                       <dt className="text-xs uppercase tracking-wide text-zinc-500">Banco</dt>
@@ -948,20 +1159,30 @@ export default function ConciliacaoPage() {
                       <dd className="font-medium">{formatarDataHora(extrato.enviadoEm)}</dd>
                     </div>
                   </dl>
-                  <button
-                    type="button"
-                    onClick={handleUploadClick}
-                    className="inline-flex items-center gap-2 rounded-md border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-100"
-                  >
-                    <UploadIcon />
-                    Enviar novo extrato
-                  </button>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {extratoConciliado ? (
+                      <Link
+                        href={`/dashboard/conciliacao/${extrato.conciliacao.id}?clienteId=${encodeURIComponent(clienteIdEfetivo)}`}
+                        className="inline-flex items-center rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-700"
+                      >
+                        Ver conciliação
+                      </Link>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={handleUploadClick}
+                      className="inline-flex items-center gap-2 rounded-md border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-100"
+                    >
+                      <UploadIcon />
+                      {extratoConciliado ? 'Enviar extrato de outra conta' : 'Enviar novo extrato'}
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="mt-4 space-y-3">
                   <p className="text-sm text-zinc-500">
-                    Nenhum extrato enviado para este período. Envie o arquivo OFX exportado do internet
-                    banking para iniciar a conciliação.
+                    Nenhum extrato enviado para {periodoSelecionado}. Envie o arquivo OFX exportado do
+                    internet banking para iniciar a conciliação.
                   </p>
                   <button
                     type="button"
@@ -994,6 +1215,29 @@ export default function ConciliacaoPage() {
                   </button>
                 ) : null}
               </header>
+
+              {motivoSemConciliacao ? (
+                <div
+                  role="note"
+                  data-motivo={motivoSemConciliacao.tipo}
+                  className={`m-5 flex flex-col gap-3 rounded-md border px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between ${
+                    motivoSemConciliacao.tipo === 'sem-lancamentos'
+                      ? 'border-amber-200 bg-amber-50 text-amber-900'
+                      : 'border-zinc-200 bg-zinc-50 text-zinc-700'
+                  }`}
+                >
+                  <p>{motivoSemConciliacao.texto}</p>
+                  {motivoSemConciliacao.tipo === 'sem-lancamentos' ? (
+                    <button
+                      type="button"
+                      onClick={abrirModalLancamento}
+                      className="shrink-0 rounded-md border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 transition hover:bg-amber-100"
+                    >
+                      Adicionar lançamento
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
 
               {erroIniciar ? (
                 <p className="m-5 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
@@ -1151,6 +1395,7 @@ export default function ConciliacaoPage() {
                     name="descricao"
                     value={formData.descricao}
                     onChange={handleFormChange}
+                    maxLength={DESCRICAO_MAXIMO}
                     placeholder="Ex: Pagamento fornecedor ABC"
                     disabled={isSavingLancamento}
                     className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"
@@ -1186,6 +1431,7 @@ export default function ConciliacaoPage() {
                     name="categoria"
                     value={formData.categoria}
                     onChange={handleFormChange}
+                    maxLength={CATEGORIA_MAXIMO}
                     placeholder="Ex: fornecedor"
                     disabled={isSavingLancamento}
                     className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"

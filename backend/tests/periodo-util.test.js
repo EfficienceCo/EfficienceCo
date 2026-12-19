@@ -5,6 +5,7 @@ import {
   competenciaEstaFechada,
   erroPeriodoConsulta,
   hojeNoBrasil,
+  nomeMesAno,
   ultimaCompetenciaFechada,
 } from "../src/utils/periodo.util.js";
 
@@ -180,5 +181,17 @@ describe("competenciaEstaFechada", () => {
   it("recusa competência futura, no mesmo ano ou à frente", () => {
     assert.equal(competenciaEstaFechada(2026, 12, agora), false);
     assert.equal(competenciaEstaFechada(2027, 6, agora), false);
+  });
+});
+
+describe("nomeMesAno", () => {
+  it("usa o mesmo rótulo do filtro da tela (Junho/2024)", () => {
+    assert.equal(nomeMesAno(6, 2024), "Junho/2024");
+    assert.equal(nomeMesAno(3, 2023), "Março/2023");
+    assert.equal(nomeMesAno(12, 2026), "Dezembro/2026");
+  });
+
+  it("mês fora de 1–12 não quebra: cai em mm/aaaa", () => {
+    assert.equal(nomeMesAno(13, 2026), "13/2026");
   });
 });

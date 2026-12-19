@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
 import supabase from "../config/database.js";
 import { resolverClienteId } from "../middlewares/permissao.middleware.js";
-import { parseOfx, decodificarOfx, periodosDoExtrato } from "../utils/ofx-parser.util.js";
-import { aplicarFiltroPeriodo, lerMesConsulta } from "../utils/periodo.util.js";
+import {
+  parseOfx,
+  decodificarOfx,
+  periodosDoExtrato,
+  MENSAGEM_OFX_ILEGIVEL,
+} from "../utils/ofx-parser.util.js";
+import { aplicarFiltroPeriodo, lerMesConsulta, nomeMesAno } from "../utils/periodo.util.js";
 import {
   atualizarPorIdsEmLotes,
   buscarPorIdsEmLotes,
@@ -168,17 +173,38 @@ function responderCamposInvalidos(res, campos) {
   return res.status(400).json({ erro: Object.values(campos).join("; "), campos });
 }
 
-function mensagemPeriodoRecusado(resumo) {
-  const periodo = `${resumo.mes}/${resumo.ano}`;
-  if (resumo.meses.length === 1) {
-    return `mes/ano informados não correspondem às datas do extrato (período do arquivo: ${periodo})`;
+// O texto vai direto para a tela (FRONT-CONC-1, #770): diz de que mês é o
+// arquivo, qual período está selecionado e o que fazer. A tela põe antes
+// "O arquivo <nome> não foi importado.".
+// Arquivo de mais de um mês lista os meses com a quantidade e o critério
+// (mês da maioria; no empate, o primeiro do arquivo), decisão de 2026-10-30.
+function mensagemPeriodoRecusado(resumo, informado) {
+  const doArquivo = nomeMesAno(resumo.mes, resumo.ano);
+  const partes = [
+    `Este extrato é de ${doArquivo}, mas o período selecionado é ${nomeMesAno(informado.mes, informado.ano)}.`,
+  ];
+
+  if (resumo.meses.length > 1) {
+    const lista = resumo.meses
+      .map((item) => `${nomeMesAno(item.mes, item.ano)}: ${item.quantidade}`)
+      .join(", ");
+    const criterio = resumo.empate
+      ? "como há empate, vale o primeiro mês do arquivo"
+      : "vale o mês com mais transações";
+    partes.push(`O arquivo tem transações de mais de um mês (${lista}) e ${criterio}.`);
   }
 
-  const lista = resumo.meses.map((item) => `${item.mes}/${item.ano} (${item.quantidade})`).join(", ");
-  const criterio = resumo.empate
-    ? "o primeiro mês do arquivo entre os que empatam"
-    : "o mês com mais transações";
-  return `mes/ano informados não correspondem às datas do extrato (período do arquivo: ${periodo}, ${criterio}; o arquivo cobre mais de um mês: ${lista})`;
+  if (periodoArquivoAceito(resumo)) {
+    partes.push(`Mude o período para ${doArquivo} e envie o arquivo de novo.`);
+  } else {
+    partes.push(`Só são aceitos extratos a partir de ${ANO_MINIMO_EXTRATO}.`);
+  }
+  return partes.join(" ");
+}
+
+// O período do arquivo só vira atalho na tela se o upload naquele período passaria.
+function periodoArquivoAceito(resumo) {
+  return resumo.ano >= ANO_MINIMO_EXTRATO && resumo.ano <= ANO_MAXIMO_EXTRATO;
 }
 
 // FITIDs do arquivo que já existem para o mesmo cliente, banco e conta (o FITID só é único
@@ -261,8 +287,10 @@ export async function criarConciliacaoExtrato(req, res) {
       .from("extratos_bancarios")
       .update({ status: STATUS_EXTRATO.ERRO, arquivo_hash: null })
       .eq("id", extrato.id);
+    // `erro` é a frase para a tela (em português, sem nome de tag do OFX);
+    // `detalhe` mantém o motivo técnico do parser, para suporte e log.
     return res.status(422).json({
-      erro: "Arquivo OFX inválido ou malformado",
+      erro: erroParsing.mensagemUsuario ?? MENSAGEM_OFX_ILEGIVEL,
       detalhe: erroParsing.message,
     });
   }
@@ -286,11 +314,16 @@ export async function criarConciliacaoExtrato(req, res) {
     }
 
     return res.status(400).json({
-      erro: mensagemPeriodoRecusado(periodoArquivo),
+      erro: mensagemPeriodoRecusado(periodoArquivo, periodoInformado),
       campos: {
         mes: "não corresponde às datas do extrato",
         ano: "não corresponde às datas do extrato",
       },
+      // Estruturado para a tela oferecer "Ir para <mês>/<ano>" sem ler o texto.
+      // Ausente quando o período do arquivo também seria recusado (ano < 2020).
+      ...(periodoArquivoAceito(periodoArquivo)
+        ? { periodo_arquivo: { mes: periodoArquivo.mes, ano: periodoArquivo.ano } }
+        : {}),
     });
   }
 
@@ -323,7 +356,7 @@ export async function criarConciliacaoExtrato(req, res) {
       .update({ status: STATUS_EXTRATO.ERRO, arquivo_hash: null })
       .eq("id", extrato.id);
     return res.status(409).json({
-      erro: "Todas as transações deste arquivo já foram importadas em outro extrato (mesmo FITID, banco e conta)",
+      erro: "Todas as transações deste arquivo já foram importadas em outro extrato desta mesma conta.",
       ignoradas: { ja_importadas: ignoradasJaImportadas, valor_zero: parsed.ignoradas_valor_zero },
     });
   }
@@ -350,7 +383,7 @@ export async function criarConciliacaoExtrato(req, res) {
     // entre a checagem acima e este insert. O insert é um comando só, então nada foi gravado.
     if (erroTransacoes.code === "23505") {
       return res.status(409).json({
-        erro: "Transações deste arquivo já foram importadas em outro extrato (mesmo FITID, banco e conta)",
+        erro: "Algumas transações deste arquivo foram importadas em outro extrato desta mesma conta ao mesmo tempo. Envie o arquivo de novo.",
       });
     }
     return res.status(500).json({ erro: "Erro ao salvar transações do extrato" });
@@ -443,11 +476,10 @@ export async function listarTransacoesExtrato(req, res) {
   return res.status(200).json({ data, total: count, limit, offset });
 }
 
-// Recupera o extrato processado mais recente do cliente/período que ainda não
-// foi usado para iniciar uma conciliação em andamento — permite à tela de
-// conciliação restaurar "N transações importadas" e o botão "Nova conciliação"
-// após F5, troca de mês/ano ou volta da revisão, sem depender apenas do estado
-// em memória do componente (ver comentário removido em conciliacao/page.jsx).
+// Recupera o extrato processado mais recente do cliente/período, com a
+// conciliação que já o usou (ou `conciliacao: null` se está livre) — permite à
+// tela restaurar o extrato após F5, troca de mês/ano ou volta da revisão, e
+// distinguir "nenhum extrato" de "extrato já conciliado".
 export async function buscarExtratoAtual(req, res) {
   const clienteId = resolverClienteId(req);
   if (!clienteId) {
@@ -487,18 +519,19 @@ export async function buscarExtratoAtual(req, res) {
     return res.status(200).json({ extrato: null });
   }
 
-  // Extrato já usado para iniciar uma conciliação (em andamento OU concluída):
-  // essa sessão já aparece em "Sessões de Conciliação" — não reexibe no painel
-  // de upload nem reabilita "Nova conciliação", pra não permitir iniciar uma
-  // segunda sessão pro mesmo extrato (criarConciliacao já bloqueia isso com
-  // 409, mas evita o usuário nem precisar esbarrar no erro). Considerar só
-  // 'em_andamento' aqui deixava o painel voltar a aparecer depois que a
-  // conciliação era concluída (extratos_bancarios.status não muda ao
-  // concluir), reabrindo a porta pra reprocessar as mesmas transações.
+  // Conciliação já iniciada com este extrato (em andamento OU concluída). O
+  // extrato volta com ela em `conciliacao`, e não como `extrato: null`: o null
+  // misturava "nunca enviado" com "já conciliado", e a tela dizia "Nenhum
+  // extrato enviado" ao lado da sessão concluída (FRONT-CONC-1, #770). A tela
+  // não oferece "Nova conciliação" quando `conciliacao` vem preenchida, e
+  // criarConciliacao segue recusando a segunda sessão do extrato com 409.
+  // Não filtra por status: só 'em_andamento' deixava o extrato concluído
+  // parecer livre (extratos_bancarios.status não muda ao concluir).
   const { data: conciliacoesExistentes, error: erroConciliacao } = await supabase
     .from("conciliacoes")
-    .select("id")
+    .select("id, status, criado_em")
     .eq("extrato_id", extrato.id)
+    .order("criado_em", { ascending: false })
     .limit(1);
 
   if (erroConciliacao) {
@@ -509,9 +542,7 @@ export async function buscarExtratoAtual(req, res) {
     return res.status(500).json({ erro: "Erro ao buscar extrato bancário do período" });
   }
 
-  if (conciliacoesExistentes?.length) {
-    return res.status(200).json({ extrato: null });
-  }
+  const conciliacao = conciliacoesExistentes?.[0] ?? null;
 
   const { data: transacoes, error: erroTransacoes } = await buscarTodasAsLinhas(() =>
     supabase
@@ -536,6 +567,9 @@ export async function buscarExtratoAtual(req, res) {
       conta: extrato.conta,
       total_transacoes: transacoes?.length ?? 0,
       enviado_em: extrato.criado_em,
+      conciliacao: conciliacao
+        ? { id: conciliacao.id, status: conciliacao.status, criado_em: conciliacao.criado_em }
+        : null,
     },
   });
 }

@@ -69,10 +69,10 @@ export async function listarTransacoesExtrato(extratoId) {
   return response.data;
 }
 
-// Recupera o extrato já enviado (e ainda sem conciliação em andamento) para o
-// cliente/período atual — usado para restaurar a tela após F5, troca de
-// mês/ano ou volta da revisão, em vez de depender só do estado em memória
-// setado logo após o upload.
+// Recupera o extrato mais recente do cliente/período atual, com a conciliação
+// que já o usou em `extrato.conciliacao` (null se ainda está livre) — usado
+// para restaurar a tela após F5, troca de mês/ano ou volta da revisão, e para
+// a tela distinguir "nenhum extrato" de "extrato já conciliado".
 export async function buscarExtratoAtual({ clienteId, mes, ano } = {}) {
   const response = await api.get('/conciliacoes/extrato', {
     params: limparParams({ cliente_id: clienteId, mes, ano }),
