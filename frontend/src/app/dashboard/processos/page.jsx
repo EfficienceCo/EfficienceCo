@@ -513,9 +513,24 @@ function classeBadgeStatus(status) {
   return 'bg-amber-100 text-amber-800';
 }
 
+function obterMesAtual() {
+  const hoje = new Date();
+  return `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`;
+}
+
+// Folha é um processo por cliente e mês: sem o mês no título, todos viram "Processo N".
+function tituloFolhaDoMes(processo) {
+  const [ano, mes] = String(processo?.mes_referencia || '').slice(0, 7).split('-');
+
+  return processo?.tipo === 'folha_pagamento' && ano && mes
+    ? `Folha de pagamento ${mes}/${ano}`
+    : '';
+}
+
 function tituloProcesso(processo, index) {
   return (
     processo?.titulo ||
+    tituloFolhaDoMes(processo) ||
     processo?.nome_empresa ||
     processo?.nome ||
     processo?.descricao ||
@@ -1062,6 +1077,7 @@ export default function ProcessosPage() {
 
   const [isNovoModalAberto, setIsNovoModalAberto] = useState(false);
   const [novoTipoProcesso, setNovoTipoProcesso] = useState(TIPOS_PADRAO[0]);
+  const [novoMesFolha, setNovoMesFolha] = useState(obterMesAtual);
   const [novoFormularioAbertura, setNovoFormularioAbertura] = useState(() =>
     criarFormularioContratoSocial(null, null),
   );
@@ -1304,6 +1320,7 @@ export default function ProcessosPage() {
 
   function abrirModalNovoProcesso() {
     setNovoTipoProcesso(tiposDisponiveis[0] || TIPOS_PADRAO[0]);
+    setNovoMesFolha(obterMesAtual());
     setNovoFormularioAbertura(criarFormularioContratoSocial(null, null));
     setErroNovoProcesso('');
     setIsNovoModalAberto(true);
@@ -1327,6 +1344,14 @@ export default function ProcessosPage() {
     }
 
     let payloadCriacao = { tipo: novoTipoProcesso };
+
+    if (novoTipoProcesso === 'folha_pagamento') {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(novoMesFolha)) {
+        setErroNovoProcesso('Informe o mês da folha.');
+        return;
+      }
+      payloadCriacao = { ...payloadCriacao, mes_referencia: novoMesFolha };
+    }
 
     if (novoTipoProcesso === 'abertura_empresa') {
       if (!novoFormularioAbertura.nome_empresa?.trim()) {
@@ -2024,6 +2049,20 @@ export default function ProcessosPage() {
                   ))}
                 </select>
               </label>
+
+              {novoTipoProcesso === 'folha_pagamento' ? (
+                <label className="block space-y-2">
+                  <span className="block text-sm font-medium text-zinc-700">Mês da folha</span>
+                  <input
+                    type="month"
+                    value={novoMesFolha}
+                    onChange={(event) => setNovoMesFolha(event.target.value)}
+                    disabled={isCriandoProcesso}
+                    className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"
+                    required
+                  />
+                </label>
+              ) : null}
 
               {novoTipoProcesso === 'abertura_empresa' ? (
                 <div className="space-y-4 border-t border-zinc-100 pt-4">
