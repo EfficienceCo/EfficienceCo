@@ -444,7 +444,7 @@ describe("TEST-9: GET /conciliacoes/extrato (extrato atual do período)", { time
       const resposta = await consultar(quem, 11, 2026);
       assert.equal(resposta.status, 200, quem.perfil);
       assert.deepEqual({ ...resposta.corpo.extrato, enviado_em: undefined }, {
-        extrato_id: extrato.id, banco: "0341", conta: "7890", total_transacoes: 4, enviado_em: undefined,
+        extrato_id: extrato.id, banco: "0341", conta: "7890", total_transacoes: 4, enviado_em: undefined, conciliacao: null,
       }, quem.perfil);
       assert.equal(paraEpoch(resposta.corpo.extrato.enviado_em), paraEpoch(extrato.criado_em), quem.perfil);
       await banco.from("transacoes_extrato").delete().eq("extrato_id", extrato.id);
@@ -468,12 +468,17 @@ describe("TEST-9: GET /conciliacoes/extrato (extrato atual do período)", { time
     }
   });
 
-  it("extrato que já virou conciliação (em andamento em 10/2026, concluída em 09/2026): extrato null", async () => {
+  // FRONT-CONC-1 (#770): antes vinha { extrato: null } e a tela dizia "Nenhum extrato enviado"
+  // ao lado da sessão concluída. Agora o extrato vem com a conciliação que já o usou.
+  it("extrato que já virou conciliação (em andamento em 10/2026, concluída em 09/2026): volta com a conciliação", async () => {
     for (const quem of atoresDe(A)) {
-      for (const mes of [10, 9]) {
+      for (const [mes, status] of [[10, "em_andamento"], [9, "concluida"]]) {
         const resposta = await consultar(quem, mes, 2026);
         assert.equal(resposta.status, 200);
-        assert.deepEqual(resposta.corpo, { extrato: null }, `${quem.perfil} mês ${mes}`);
+        const { extrato } = resposta.corpo;
+        assert.ok(extrato?.extrato_id, `${quem.perfil} mês ${mes}: extrato presente`);
+        assert.equal(extrato.conciliacao?.status, status, `${quem.perfil} mês ${mes}`);
+        assert.ok(extrato.conciliacao?.id, `${quem.perfil} mês ${mes}: id da conciliação`);
       }
     }
   });

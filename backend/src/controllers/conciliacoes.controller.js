@@ -189,9 +189,9 @@ function mensagemPeriodoRecusado(resumo, informado) {
       .map((item) => `${nomeMesAno(item.mes, item.ano)}: ${item.quantidade}`)
       .join(", ");
     const criterio = resumo.empate
-      ? "como há empate, vale o primeiro mês do arquivo"
-      : "vale o mês com mais transações";
-    partes.push(`O arquivo tem transações de mais de um mês (${lista}) e ${criterio}.`);
+      ? "e, como há empate, vale o primeiro mês do arquivo"
+      : "e vale o mês com mais transações";
+    partes.push(`O arquivo tem transações de mais de um mês (${lista}) ${criterio}.`);
   }
 
   if (periodoArquivoAceito(resumo)) {
