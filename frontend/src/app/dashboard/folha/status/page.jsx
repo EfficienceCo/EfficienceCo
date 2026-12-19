@@ -47,13 +47,18 @@ const STATUS_META = {
   },
 };
 
+// Sem resposta do servidor o axios devolve texto cru em inglês ("Network Error"); resposta
+// sem mensagem ("Request failed with status code 500") também. Nos dois casos a tela fala português.
 function obterMensagemErro(error, fallback = 'Não foi possível atualizar o processamento.') {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
+  const semResposta =
+    !error?.response &&
+    (Boolean(error?.request) || error?.code === 'ERR_NETWORK' || error?.code === 'ECONNABORTED');
+
+  if (semResposta) {
+    return 'Não foi possível falar com o servidor. Verifique sua conexão e tente novamente.';
+  }
+
+  return error?.response?.data?.erro || error?.response?.data?.message || fallback;
 }
 
 const REGEX_MARCAS_DIACRITICAS = /[̀-ͯ]/g;
