@@ -147,89 +147,90 @@ test.describe('Conciliação bancária — página principal (/dashboard/concili
 // FRONT-CONC-1 (#770). Criados já ligados porque o test.fixme do TEST-FRONT-3 (#782)
 // não existia quando a correção começou; o João substitui ou mescla com os dele.
 // A API é simulada (page.route) para cada estado ser determinístico: o login e a
-// tela são reais. Os textos de erro são os que o backend devolve.
+// tela são reais. Os textos de erro são os que o backend devolve. Os helpers
+// abaixo servem aos blocos da FRONT-CONC-1 e da FRONT-CONC-2.
+const EXTRATO_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const CONCILIACAO_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+
+type Estado = {
+  extrato?: Record<string, unknown> | null;
+  lancamentos?: Record<string, unknown>[];
+  conciliacoes?: Record<string, unknown>[];
+  upload?: { status: number; body: Record<string, unknown> };
+};
+
+const extratoLivre = {
+  extrato_id: EXTRATO_ID,
+  banco: '0237',
+  conta: '65-4',
+  total_transacoes: 10,
+  enviado_em: '2026-10-12T18:44:00.000Z',
+  conciliacao: null,
+};
+
+const extratoConciliado = {
+  ...extratoLivre,
+  conciliacao: { id: CONCILIACAO_ID, status: 'concluida', criado_em: '2026-10-12T18:45:00.000Z' },
+};
+
+const lancamento = {
+  id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+  data_lancamento: '2024-06-05',
+  descricao: 'Pagamento fornecedor',
+  tipo: 'debito',
+  valor: 1000,
+  conciliado: false,
+};
+
+// Simula as rotas da tela. Devolve as consultas do extrato feitas (mes/ano).
+async function simularApi(page: import('@playwright/test').Page, estado: Estado) {
+  const consultasExtrato: string[] = [];
+  await page.route(
+    (url) => /\/conciliacoes\/extrato$/.test(url.pathname),
+    async (route) => {
+      if (route.request().method() === 'POST') {
+        const upload = estado.upload ?? { status: 201, body: { ...extratoLivre } };
+        await route.fulfill({ status: upload.status, contentType: 'application/json', body: JSON.stringify(upload.body) });
+        return;
+      }
+      const url = new URL(route.request().url());
+      consultasExtrato.push(`${url.searchParams.get('mes')}/${url.searchParams.get('ano')}`);
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ extrato: estado.extrato ?? null }) });
+    },
+  );
+  await page.route(
+    (url) => /\/lancamentos-contabeis$/.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== 'GET') {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(estado.lancamentos ?? []) });
+    },
+  );
+  await page.route(
+    (url) => /\/conciliacoes$/.test(url.pathname),
+    async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(estado.conciliacoes ?? []) });
+    },
+  );
+  return consultasExtrato;
+}
+
+async function abrirEm(page: import('@playwright/test').Page, mes: string, ano: string) {
+  await page.goto('/dashboard/contabil/conciliacao');
+  await expect(page.getByRole('heading', { name: 'Conciliação Bancária' })).toBeVisible();
+  const selects = page.locator('main select');
+  await selects.nth(0).selectOption(mes);
+  await selects.nth(1).selectOption(ano);
+}
+
+const secaoExtrato = (page: import('@playwright/test').Page) =>
+  page.locator('section', { has: page.getByRole('heading', { name: 'Extrato Bancário' }) });
+const secaoSessoes = (page: import('@playwright/test').Page) =>
+  page.locator('section', { has: page.getByRole('heading', { name: 'Sessões de Conciliação' }) });
+
 test.describe('BUG (FRONT-CONC-1) Conciliação: a tela não contradiz o extrato e explica o que falta (#770)', () => {
-  const EXTRATO_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-  const CONCILIACAO_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
-
-  type Estado = {
-    extrato?: Record<string, unknown> | null;
-    lancamentos?: Record<string, unknown>[];
-    conciliacoes?: Record<string, unknown>[];
-    upload?: { status: number; body: Record<string, unknown> };
-  };
-
-  const extratoLivre = {
-    extrato_id: EXTRATO_ID,
-    banco: '0237',
-    conta: '65-4',
-    total_transacoes: 10,
-    enviado_em: '2026-10-12T18:44:00.000Z',
-    conciliacao: null,
-  };
-
-  const extratoConciliado = {
-    ...extratoLivre,
-    conciliacao: { id: CONCILIACAO_ID, status: 'concluida', criado_em: '2026-10-12T18:45:00.000Z' },
-  };
-
-  const lancamento = {
-    id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
-    data_lancamento: '2024-06-05',
-    descricao: 'Pagamento fornecedor',
-    tipo: 'debito',
-    valor: 1000,
-    conciliado: false,
-  };
-
-  // Simula as rotas da tela. Devolve as consultas do extrato feitas (mes/ano).
-  async function simularApi(page: import('@playwright/test').Page, estado: Estado) {
-    const consultasExtrato: string[] = [];
-    await page.route(
-      (url) => /\/conciliacoes\/extrato$/.test(url.pathname),
-      async (route) => {
-        if (route.request().method() === 'POST') {
-          const upload = estado.upload ?? { status: 201, body: { ...extratoLivre } };
-          await route.fulfill({ status: upload.status, contentType: 'application/json', body: JSON.stringify(upload.body) });
-          return;
-        }
-        const url = new URL(route.request().url());
-        consultasExtrato.push(`${url.searchParams.get('mes')}/${url.searchParams.get('ano')}`);
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ extrato: estado.extrato ?? null }) });
-      },
-    );
-    await page.route(
-      (url) => /\/lancamentos-contabeis$/.test(url.pathname),
-      async (route) => {
-        if (route.request().method() !== 'GET') {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(estado.lancamentos ?? []) });
-      },
-    );
-    await page.route(
-      (url) => /\/conciliacoes$/.test(url.pathname),
-      async (route) => {
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(estado.conciliacoes ?? []) });
-      },
-    );
-    return consultasExtrato;
-  }
-
-  async function abrirEm(page: import('@playwright/test').Page, mes: string, ano: string) {
-    await page.goto('/dashboard/contabil/conciliacao');
-    await expect(page.getByRole('heading', { name: 'Conciliação Bancária' })).toBeVisible();
-    const selects = page.locator('main select');
-    await selects.nth(0).selectOption(mes);
-    await selects.nth(1).selectOption(ano);
-  }
-
-  const secaoExtrato = (page: import('@playwright/test').Page) =>
-    page.locator('section', { has: page.getByRole('heading', { name: 'Extrato Bancário' }) });
-  const secaoSessoes = (page: import('@playwright/test').Page) =>
-    page.locator('section', { has: page.getByRole('heading', { name: 'Sessões de Conciliação' }) });
-
   test.beforeEach(async ({ page }) => {
     await login(page);
   });
@@ -432,5 +433,232 @@ test.describe('BUG (FRONT-CONC-1) Conciliação: a tela não contradiz o extrato
     await expect(page.locator('main').getByRole('status')).toHaveText('Lançamento salvo em 03/07/2024. Ele aparece ao filtrar Julho/2024.');
     await expect(page.getByRole('row', { name: /Lançamento de julho/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Nova conciliação' })).not.toBeVisible();
+  });
+});
+
+// FRONT-CONC-2 (#771). Criados já ligados, como os da FRONT-CONC-1: o test.fixme
+// do TEST-FRONT-3 (#782) não existia quando a correção começou.
+test.describe('BUG (FRONT-CONC-2) Conciliação: no celular Valor, Excluir e "Ver detalhes" aparecem e texto longo não estoura (#771)', () => {
+  type Page = import('@playwright/test').Page;
+  type Locator = import('@playwright/test').Locator;
+
+  // 80 caracteres sem espaço (o "Como testar" da issue) e 500 (o teto do backend, #716).
+  const SEM_ESPACO_80 = 'PAGAMENTOFORNECEDOR'.repeat(5).slice(0, 80);
+  const SEM_ESPACO_500 = 'X'.repeat(500);
+  const COM_ESPACOS = 'Pagamento de fornecedor de material de escritório referente ao pedido 4512 '.repeat(4).trim();
+
+  const lancamentos = [
+    { id: 'l1111111-1111-1111-1111-111111111111', data_lancamento: '2024-06-03', descricao: SEM_ESPACO_80, tipo: 'debito', valor: 1234.56, conciliado: false },
+    { id: 'l2222222-2222-2222-2222-222222222222', data_lancamento: '2024-06-04', descricao: SEM_ESPACO_500, tipo: 'credito', valor: 98.7, conciliado: false },
+    { id: 'l3333333-3333-3333-3333-333333333333', data_lancamento: '2024-06-05', descricao: COM_ESPACOS, tipo: 'debito', valor: 10, conciliado: false },
+    { id: 'l4444444-4444-4444-4444-444444444444', data_lancamento: '2024-06-06', descricao: 'Tarifa bancária', tipo: 'debito', valor: 25, conciliado: true },
+  ];
+
+  const sessoes = [
+    { id: 's1111111-1111-1111-1111-111111111111', status: 'concluida', criado_em: '2024-07-01T12:00:00.000Z', total_conciliadas: 3, total_transacoes: 4 },
+    { id: 's2222222-2222-2222-2222-222222222222', status: 'em_andamento', criado_em: '2024-07-02T12:00:00.000Z', total_conciliadas: 0, total_transacoes: 4 },
+    { id: 's3333333-3333-3333-3333-333333333333', status: 'concluida', criado_em: '2024-07-03T12:00:00.000Z', total_conciliadas: 4, total_transacoes: 4 },
+  ];
+
+  const LARGURAS = [375, 768, 1440];
+
+  const secaoLancamentos = (page: Page) =>
+    page.locator('section', { has: page.getByRole('heading', { name: 'Lançamentos Internos' }) });
+
+  async function abrir(page: Page, largura: number) {
+    await page.setViewportSize({ width: largura, height: largura === 375 ? 812 : 900 });
+    await simularApi(page, { extrato: extratoLivre, lancamentos, conciliacoes: sessoes });
+    await abrirEm(page, '6', '2024');
+    await expect(secaoLancamentos(page).getByText('Carregando lançamentos...')).toHaveCount(0);
+    await expect(secaoSessoes(page).getByText('Carregando sessões...')).toHaveCount(0);
+  }
+
+  // Nem a página nem nenhum bloco da tela rola na horizontal (a tabela antiga
+  // rolava dentro do card, sem indicação, e escondia Valor e Excluir).
+  async function semRolagemHorizontal(page: Page) {
+    const vazamentos = await page.evaluate(() => {
+      const achados: string[] = [];
+      if (document.documentElement.scrollWidth > window.innerWidth) {
+        achados.push(`página ${document.documentElement.scrollWidth} > ${window.innerWidth}`);
+      }
+      document.querySelectorAll('main section, main section *').forEach((elemento) => {
+        const html = elemento as HTMLElement;
+        if (html.offsetParent !== null && html.scrollWidth > html.clientWidth + 1 && getComputedStyle(html).overflowX !== 'visible') {
+          achados.push(`${html.tagName}.${html.className} ${html.scrollWidth} > ${html.clientWidth}`);
+        }
+      });
+      return achados;
+    });
+    expect(vazamentos).toEqual([]);
+  }
+
+  // O elemento cabe inteiro, na horizontal, dentro do container (o card da seção).
+  async function cabeDentro(elemento: Locator, container: Locator) {
+    const caixa = await elemento.boundingBox();
+    const limite = await container.boundingBox();
+    expect(caixa).not.toBeNull();
+    expect(limite).not.toBeNull();
+    expect(caixa!.x).toBeGreaterThanOrEqual(limite!.x - 0.5);
+    expect(caixa!.x + caixa!.width).toBeLessThanOrEqual(limite!.x + limite!.width + 0.5);
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await login(page);
+  });
+
+  test('375 px: cada lançamento mostra Valor e Excluir, cada sessão mostra "Ver detalhes", sem rolagem horizontal', async ({ page }) => {
+    await abrir(page, 375);
+    const secao = secaoLancamentos(page);
+
+    // Abaixo de lg a tabela larga sai da tela e da árvore de acessibilidade.
+    await expect(secao.locator('table')).toBeHidden();
+    await expect(secaoSessoes(page).locator('table')).toBeHidden();
+
+    const cards = secao.getByRole('listitem');
+    await expect(cards).toHaveCount(4);
+    for (const [indice, valor] of ['R$ 1.234,56', 'R$ 98,70', 'R$ 10,00', 'R$ 25,00'].entries()) {
+      const card = cards.nth(indice);
+      await expect(card.getByText(valor, { exact: true })).toBeVisible();
+      await cabeDentro(card.getByText(valor, { exact: true }), card);
+    }
+
+    // Excluir só nos não conciliados, e inteiro dentro do card.
+    for (const indice of [0, 1, 2]) {
+      const excluir = cards.nth(indice).getByRole('button', { name: 'Excluir' });
+      await expect(excluir).toBeVisible();
+      await cabeDentro(excluir, cards.nth(indice));
+    }
+    await expect(cards.nth(3).getByRole('button', { name: 'Excluir' })).toHaveCount(0);
+    await expect(cards.nth(3).getByText('Conciliado', { exact: true })).toBeVisible();
+    await expect(cards.nth(0).getByText('Não conciliado', { exact: true })).toBeVisible();
+    await expect(cards.nth(0).getByText('Débito', { exact: true })).toBeVisible();
+    await expect(cards.nth(1).getByText('Crédito', { exact: true })).toBeVisible();
+
+    const cardsSessoes = secaoSessoes(page).getByRole('listitem');
+    await expect(cardsSessoes).toHaveCount(3);
+    for (const [indice, sessao] of sessoes.entries()) {
+      const card = cardsSessoes.nth(indice);
+      const link = card.getByRole('link', { name: 'Ver detalhes' });
+      await expect(link).toBeVisible();
+      await cabeDentro(link, card);
+      await expect(link).toHaveAttribute('href', new RegExp(`/dashboard/conciliacao/${sessao.id}\\?clienteId=`));
+    }
+    await expect(cardsSessoes.nth(0)).toContainText('Concluída');
+    await expect(cardsSessoes.nth(0)).toContainText('3 de 4');
+    await expect(cardsSessoes.nth(1)).toContainText('Em andamento');
+
+    await semRolagemHorizontal(page);
+  });
+
+  for (const largura of LARGURAS) {
+    test(`${largura} px: descrição longa sem espaço não empurra Valor e Excluir para fora do card`, async ({ page }) => {
+      await abrir(page, largura);
+      const secao = secaoLancamentos(page);
+
+      const excluir = secao.getByRole('button', { name: 'Excluir' }).filter({ visible: true });
+      await expect(excluir).toHaveCount(3);
+      for (let indice = 0; indice < 3; indice += 1) {
+        await cabeDentro(excluir.nth(indice), secao);
+      }
+      for (const valor of ['R$ 1.234,56', 'R$ 98,70']) {
+        const celula = secao.getByText(valor, { exact: true }).filter({ visible: true });
+        await expect(celula).toHaveCount(1);
+        await cabeDentro(celula, secao);
+      }
+      if (largura >= 1024) {
+        await expect(secao.locator('table')).toBeVisible();
+        await expect(secao.getByRole('columnheader', { name: 'Valor' })).toBeVisible();
+        await cabeDentro(secao.getByRole('columnheader', { name: 'Ações' }), secao);
+      }
+
+      await semRolagemHorizontal(page);
+    });
+  }
+
+  for (const largura of [375, 1440]) {
+    test(`${largura} px: descrição longa aparece cortada, com "Ver mais" que mostra o texto inteiro`, async ({ page }) => {
+      await abrir(page, largura);
+      const secao = secaoLancamentos(page);
+
+      // Linha (tabela) ou card visível que contém o texto.
+      const item = (texto: string) => secao.locator('li, tr').filter({ visible: true }).filter({ hasText: texto });
+
+      // As longas (com e sem espaço) cortam; "Tarifa bancária" cabe e não tem botão.
+      await expect(item(SEM_ESPACO_500).getByRole('button', { name: 'Ver mais' })).toHaveCount(1);
+      await expect(item(COM_ESPACOS).getByRole('button', { name: 'Ver mais' })).toHaveCount(1);
+      await expect(item('Tarifa bancária').getByRole('button', { name: /Ver (mais|menos)/ })).toHaveCount(0);
+
+      const descricao = secao.getByText(SEM_ESPACO_500, { exact: true }).filter({ visible: true });
+      const alturaFechada = (await descricao.boundingBox())!.height;
+      const botao = item(SEM_ESPACO_500).getByRole('button', { name: 'Ver mais' });
+      await expect(botao).toHaveAttribute('aria-expanded', 'false');
+      await botao.click();
+
+      const botaoAberto = item(SEM_ESPACO_500).getByRole('button', { name: 'Ver menos' });
+      await expect(botaoAberto).toHaveAttribute('aria-expanded', 'true');
+      const caixaAberta = (await descricao.boundingBox())!;
+      expect(caixaAberta.height).toBeGreaterThan(alturaFechada * 2);
+      // Aberto, o texto inteiro cabe na caixa: nada fica escondido.
+      expect(await descricao.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+      await cabeDentro(descricao, secao);
+      await semRolagemHorizontal(page);
+
+      await botaoAberto.click();
+      await expect(secao.getByRole('button', { name: 'Ver menos' }).filter({ visible: true })).toHaveCount(0);
+      expect((await descricao.boundingBox())!.height).toBeCloseTo(alturaFechada, 0);
+    });
+  }
+
+  test('375 px: Excluir pelo card abre a confirmação e devolve o foco ao botão', async ({ page }) => {
+    await abrir(page, 375);
+    const card = secaoLancamentos(page).getByRole('listitem').nth(0);
+    const excluir = card.getByRole('button', { name: 'Excluir' });
+    await excluir.click();
+
+    const dialog = page.getByRole('dialog', { name: 'Confirmar exclusão' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText(SEM_ESPACO_80);
+    await page.keyboard.press('Escape');
+    await expect(dialog).not.toBeVisible();
+    await expect(excluir).toBeFocused();
+  });
+
+  test('375 px: nome de arquivo longo sem espaço no erro do upload não estoura o card do extrato', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await simularApi(page, {
+      extrato: null,
+      upload: { status: 409, body: { erro: 'Este arquivo OFX já foi importado para este cliente' } },
+    });
+    await abrirEm(page, '6', '2024');
+
+    const nome = `${'extrato_bancario_itau_conta_corrente_'.repeat(3)}junho.ofx`;
+    await page.locator('input[type="file"]').setInputFiles({
+      name: nome,
+      mimeType: 'application/x-ofx',
+      buffer: Buffer.from('<OFX>repetido</OFX>'),
+    });
+
+    const alerta = secaoExtrato(page).getByRole('alert');
+    await expect(alerta).toContainText(`O arquivo ${nome} não foi importado.`);
+    await cabeDentro(alerta, secaoExtrato(page));
+    await semRolagemHorizontal(page);
+  });
+
+  test('1440 px: as tabelas seguem como antes e os cards ficam ocultos', async ({ page }) => {
+    await abrir(page, 1440);
+    const secao = secaoLancamentos(page);
+
+    await expect(secao.getByRole('listitem')).toHaveCount(0);
+    for (const coluna of ['Data', 'Descrição', 'Tipo', 'Valor', 'Conciliado?', 'Ações']) {
+      await expect(secao.getByRole('columnheader', { name: coluna, exact: true })).toBeVisible();
+    }
+    const linha = secao.getByRole('row', { name: /Tarifa bancária/ });
+    await expect(linha.getByText('R$ 25,00')).toBeVisible();
+    await expect(linha.getByText('Sim', { exact: true })).toBeVisible();
+
+    const sessoesTabela = secaoSessoes(page);
+    await expect(sessoesTabela.getByRole('listitem')).toHaveCount(0);
+    await expect(sessoesTabela.getByRole('link', { name: 'Ver detalhes' })).toHaveCount(3);
+    await expect(sessoesTabela.getByRole('row', { name: /3 \/ 4/ })).toBeVisible();
   });
 });
