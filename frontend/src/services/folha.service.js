@@ -15,6 +15,17 @@ export async function uploadFolha({ arquivo, mesReferencia, clienteId } = {}) {
   return response.data;
 }
 
+export async function listarProcessamentosFolha({ mesReferencia, clienteId } = {}) {
+  const response = await api.get('/folha', {
+    params: {
+      mes_referencia: mesReferencia || undefined,
+      cliente_id: clienteId || undefined,
+    },
+  });
+
+  return Array.isArray(response.data?.processamentos) ? response.data.processamentos : [];
+}
+
 export async function baixarTemplateFolha({ clienteId } = {}) {
   try {
     const response = await api.get('/folha/template', {
