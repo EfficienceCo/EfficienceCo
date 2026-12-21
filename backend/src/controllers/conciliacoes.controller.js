@@ -17,6 +17,7 @@ import { executarMatching } from "../utils/conciliacao-matching.util.js";
 import { ehUuid } from "../utils/uuid.util.js";
 import { gerarRelatorioConciliacaoPDF, montarConteudoRelatorio } from "../services/conciliacao-relatorio.service.js";
 import { sanitizarNomeArquivo } from "../utils/comum.util.js";
+import { nomeBanco } from "../utils/banco-conta.util.js";
 
 const STATUS_EXTRATO = {
   AGUARDANDO: "aguardando",
@@ -27,6 +28,12 @@ const STATUS_EXTRATO = {
 const CONSTRAINT_HASH_ARQUIVO = "uq_extratos_bancarios_cliente_arquivo_hash";
 const LIMITE_PADRAO_TRANSACOES = 20;
 const LIMITE_MAXIMO_TRANSACOES = 100;
+
+// O extrato guarda o código do banco (BANKID). A tela mostra o nome: `banco_nome` vem da
+// mesma tabela do PDF, então tela e relatório nunca divergem. `banco` segue com o código.
+function resumoExtrato({ banco, conta }) {
+  return { banco, banco_nome: nomeBanco(banco), conta };
+}
 
 function valorDeQueryInformado(valor) {
   return valor !== undefined && valor !== null && String(valor).trim() !== "";
@@ -421,8 +428,7 @@ export async function criarConciliacaoExtrato(req, res) {
     total_transacoes: transacoesParaInserir.length,
     // Linhas do arquivo que não entraram: já existiam em outro extrato (mesmo FITID) ou têm valor 0.
     ignoradas: { ja_importadas: ignoradasJaImportadas, valor_zero: parsed.ignoradas_valor_zero },
-    banco: parsed.banco,
-    conta: parsed.conta,
+    ...resumoExtrato(parsed),
     mes,
     ano,
   });
@@ -563,8 +569,7 @@ export async function buscarExtratoAtual(req, res) {
   return res.status(200).json({
     extrato: {
       extrato_id: extrato.id,
-      banco: extrato.banco,
-      conta: extrato.conta,
+      ...resumoExtrato(extrato),
       total_transacoes: transacoes?.length ?? 0,
       enviado_em: extrato.criado_em,
       conciliacao: conciliacao
@@ -831,9 +836,7 @@ export async function listarConciliacoes(req, res) {
   return res.status(200).json(
     sessoes.map(({ extrato_id: extratoId, ...sessao }) => ({
       ...sessao,
-      extrato: extratosPorId[extratoId]
-        ? { banco: extratosPorId[extratoId].banco, conta: extratosPorId[extratoId].conta }
-        : null,
+      extrato: extratosPorId[extratoId] ? resumoExtrato(extratosPorId[extratoId]) : null,
     })),
   );
 }
@@ -928,9 +931,7 @@ export async function buscarConciliacao(req, res) {
     status: conciliacao.status,
     mes: conciliacao.mes,
     ano: conciliacao.ano,
-    extrato: extratoResultado.data
-      ? { banco: extratoResultado.data.banco, conta: extratoResultado.data.conta }
-      : null,
+    extrato: extratoResultado.data ? resumoExtrato(extratoResultado.data) : null,
     total_transacoes: conciliacao.total_transacoes,
     total_conciliadas: conciliacao.total_conciliadas,
     total_pendentes: conciliacao.total_pendentes,

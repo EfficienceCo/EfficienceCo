@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { useAuth } from '../../../../context/AuthContext';
 import { FecharIcon } from '../../../../components/icons/AutomacaoIcons';
 import TextoExpansivel from '../../../../components/ui/TextoExpansivel';
+import useModalAcessivel from '../../../../hooks/useModalAcessivel';
+import { finalDaConta, nomeDoBanco } from '../../../../utils/bancoConta';
 import { listarClientes } from '../../../../services/clientes.service';
 import {
   buscarExtratoAtual,
@@ -99,6 +101,7 @@ function normalizarExtrato(dados) {
   return {
     extratoId: dados?.extrato_id,
     banco: dados?.banco,
+    bancoNome: dados?.banco_nome,
     conta: dados?.conta,
     totalTransacoes: dados?.total_transacoes ?? 0,
     enviadoEm: dados?.enviado_em,
@@ -369,95 +372,6 @@ function UploadIcon() {
       <path d="M5 16v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
     </svg>
   );
-}
-
-function useModalAcessivel(isAberto, fecharModal, { focusFallbackRef } = {}) {
-  const dialogRef = useRef(null);
-  const gatilhoRef = useRef(null);
-  const fecharModalRef = useRef(fecharModal);
-
-  useEffect(() => {
-    fecharModalRef.current = fecharModal;
-  }, [fecharModal]);
-
-  useEffect(() => {
-    if (!isAberto) {
-      return undefined;
-    }
-
-    const gatilho = gatilhoRef.current;
-    const dialog = dialogRef.current;
-    const overlay = dialog?.parentElement;
-    const elementosFundo = overlay?.parentElement
-      ? Array.from(overlay.parentElement.children).filter((elemento) => elemento !== overlay)
-      : [];
-    const estadosFundo = elementosFundo.map((elemento) => ({
-      elemento,
-      inert: elemento.inert,
-      ariaHidden: elemento.getAttribute('aria-hidden'),
-    }));
-
-    elementosFundo.forEach((elemento) => {
-      elemento.inert = true;
-      elemento.setAttribute('aria-hidden', 'true');
-    });
-
-    dialog?.focus();
-
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        fecharModalRef.current();
-        return;
-      }
-
-      if (event.key === 'Tab' && dialog) {
-        const elementosFocaveis = Array.from(
-          dialog.querySelectorAll(
-            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-          ),
-        ).filter((elemento) => !elemento.hasAttribute('hidden'));
-
-        if (elementosFocaveis.length === 0) {
-          event.preventDefault();
-          dialog.focus();
-          return;
-        }
-
-        const primeiro = elementosFocaveis[0];
-        const ultimo = elementosFocaveis[elementosFocaveis.length - 1];
-
-        if (event.shiftKey && (document.activeElement === primeiro || document.activeElement === dialog)) {
-          event.preventDefault();
-          ultimo.focus();
-        } else if (!event.shiftKey && document.activeElement === ultimo) {
-          event.preventDefault();
-          primeiro.focus();
-        }
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      estadosFundo.forEach(({ elemento, inert, ariaHidden }) => {
-        elemento.inert = inert;
-        if (ariaHidden === null) {
-          elemento.removeAttribute('aria-hidden');
-        } else {
-          elemento.setAttribute('aria-hidden', ariaHidden);
-        }
-      });
-
-      window.requestAnimationFrame(() => {
-        const destinoFoco = gatilho?.isConnected ? gatilho : focusFallbackRef?.current;
-        destinoFoco?.focus();
-      });
-    };
-  }, [focusFallbackRef, isAberto]);
-
-  return { dialogRef, gatilhoRef };
 }
 
 export default function ConciliacaoPage() {
@@ -1249,11 +1163,11 @@ export default function ConciliacaoPage() {
                   <dl className="grid gap-2 text-sm text-zinc-700 sm:grid-cols-3">
                     <div>
                       <dt className="text-xs uppercase tracking-wide text-zinc-500">Banco</dt>
-                      <dd className="font-medium">{extrato.banco || '-'}</dd>
+                      <dd className="font-medium">{nomeDoBanco(extrato) || '-'}</dd>
                     </div>
                     <div>
                       <dt className="text-xs uppercase tracking-wide text-zinc-500">Conta</dt>
-                      <dd className="font-medium">{extrato.conta || '-'}</dd>
+                      <dd className="font-medium">{finalDaConta(extrato.conta) || '-'}</dd>
                     </div>
                     <div>
                       <dt className="text-xs uppercase tracking-wide text-zinc-500">Enviado em</dt>

@@ -40,6 +40,7 @@ describe("TEST-9: POST /conciliacoes/extrato (upload do OFX)", { timeout: 300_00
             extrato_id: undefined,
             total_transacoes: 2,
             banco: "0341",
+            banco_nome: "Itaú",
             conta: "7890",
             mes: 11,
             ano: 2026,
@@ -328,7 +329,7 @@ describe("TEST-9: POST /conciliacoes/extrato (upload do OFX)", { timeout: 300_00
       transacoes: [{ data: "20261105", valor: "10.00", fitid: "CONTA-HIFEN" }],
     }));
     assert.equal(resposta.status, 201, JSON.stringify(resposta.corpo));
-    assert.deepEqual([resposta.corpo.banco, resposta.corpo.conta], ["0237", "7654"]);
+    assert.deepEqual([resposta.corpo.banco, resposta.corpo.banco_nome, resposta.corpo.conta], ["0237", "Bradesco", "7654"]);
     const extrato = await buscarLinha(banco, "extratos_bancarios", resposta.corpo.extrato_id);
     assert.deepEqual([extrato.banco, extrato.conta], ["0237", "7654"]);
   });
@@ -444,7 +445,7 @@ describe("TEST-9: GET /conciliacoes/extrato (extrato atual do período)", { time
       const resposta = await consultar(quem, 11, 2026);
       assert.equal(resposta.status, 200, quem.perfil);
       assert.deepEqual({ ...resposta.corpo.extrato, enviado_em: undefined }, {
-        extrato_id: extrato.id, banco: "0341", conta: "7890", total_transacoes: 4, enviado_em: undefined, conciliacao: null,
+        extrato_id: extrato.id, banco: "0341", banco_nome: "Itaú", conta: "7890", total_transacoes: 4, enviado_em: undefined, conciliacao: null,
       }, quem.perfil);
       assert.equal(paraEpoch(resposta.corpo.extrato.enviado_em), paraEpoch(extrato.criado_em), quem.perfil);
       await banco.from("transacoes_extrato").delete().eq("extrato_id", extrato.id);

@@ -1,9 +1,11 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../../../context/AuthContext';
+import useModalAcessivel from '../../../../hooks/useModalAcessivel';
+import { rotuloBancoConta } from '../../../../utils/bancoConta';
 import {
   buscarConciliacao,
   concluirConciliacao,
@@ -315,6 +317,22 @@ function ConciliacaoDetalheContent({ id }) {
   const [isDownloading, setIsDownloading] = useState(false);
   const [erroDownload, setErroDownload] = useState('');
 
+  // Concluída a conciliação, o botão "Concluir" some: o foco vai para o download do relatório.
+  const downloadRef = useRef(null);
+
+  function fecharModalConcluir() {
+    if (isConcluindo) {
+      return;
+    }
+
+    setIsConcluirModalAberto(false);
+    setErroConcluir('');
+  }
+
+  const modalConcluir = useModalAcessivel(isConcluirModalAberto, fecharModalConcluir, {
+    focusFallbackRef: downloadRef,
+  });
+
   const carregarConciliacao = useCallback(async () => {
     setIsLoadingConciliacao(true);
     setErroCarregar('');
@@ -327,7 +345,9 @@ function ConciliacaoDetalheContent({ id }) {
         status: data?.status,
         mes: data?.mes,
         ano: data?.ano,
-        extrato: data?.extrato ?? null,
+        extrato: data?.extrato
+          ? { banco: data.extrato.banco, bancoNome: data.extrato.banco_nome, conta: data.extrato.conta }
+          : null,
         totalTransacoes: data?.total_transacoes ?? 0,
       });
       // Provável já confirmado conta como conciliado — mesmo tratamento que
@@ -472,9 +492,7 @@ function ConciliacaoDetalheContent({ id }) {
   const mesAnoLabel = conciliacao?.mes
     ? `${MESES_LABEL[conciliacao.mes] || conciliacao.mes}/${conciliacao.ano}`
     : '';
-  const extratoLabel = [conciliacao?.extrato?.banco, conciliacao?.extrato?.conta]
-    .filter(Boolean)
-    .join(' ');
+  const extratoLabel = conciliacao?.extrato ? rotuloBancoConta(conciliacao.extrato) : '';
 
   return (
     <>
@@ -506,6 +524,7 @@ function ConciliacaoDetalheContent({ id }) {
 
               {conciliacao?.status === 'concluida' ? (
                 <button
+                  ref={downloadRef}
                   type="button"
                   onClick={handleDownload}
                   disabled={isDownloading}
@@ -519,7 +538,10 @@ function ConciliacaoDetalheContent({ id }) {
               {conciliacao?.status === 'em_andamento' ? (
                 <button
                   type="button"
-                  onClick={() => setIsConcluirModalAberto(true)}
+                  onClick={(event) => {
+                    modalConcluir.gatilhoRef.current = event.currentTarget;
+                    setIsConcluirModalAberto(true);
+                  }}
                   disabled={!podeConcluir}
                   title={
                     podeConcluir
@@ -767,15 +789,28 @@ function ConciliacaoDetalheContent({ id }) {
 
       {isConcluirModalAberto ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 p-4">
-          <section className="w-full max-w-md rounded-xl border border-zinc-200 bg-white p-5 shadow-xl">
-            <h2 className="text-lg font-semibold text-zinc-900">Concluir conciliação</h2>
-            <p className="mt-2 text-sm text-zinc-600">
+          <section
+            ref={modalConcluir.dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="titulo-modal-concluir"
+            aria-describedby="descricao-modal-concluir"
+            tabIndex={-1}
+            className="w-full max-w-md rounded-xl border border-zinc-200 bg-white p-5 shadow-xl outline-none"
+          >
+            <h2 id="titulo-modal-concluir" className="text-lg font-semibold text-zinc-900">
+              Concluir conciliação
+            </h2>
+            <p id="descricao-modal-concluir" className="mt-2 text-sm text-zinc-600">
               Deseja realmente concluir esta conciliação? Essa ação marca as transações e
               lançamentos conciliados como definitivos.
             </p>
 
             {erroConcluir ? (
-              <p className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+              <p
+                role="alert"
+                className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700"
+              >
                 {erroConcluir}
               </p>
             ) : null}
@@ -783,7 +818,7 @@ function ConciliacaoDetalheContent({ id }) {
             <footer className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setIsConcluirModalAberto(false)}
+                onClick={fecharModalConcluir}
                 disabled={isConcluindo}
                 className="rounded-md border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
               >

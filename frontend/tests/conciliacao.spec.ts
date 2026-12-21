@@ -162,7 +162,8 @@ type Estado = {
 const extratoLivre = {
   extrato_id: EXTRATO_ID,
   banco: '0237',
-  conta: '65-4',
+  banco_nome: 'Bradesco',
+  conta: '7654',
   total_transacoes: 10,
   enviado_em: '2026-10-12T18:44:00.000Z',
   conciliacao: null,
@@ -246,8 +247,10 @@ test.describe('BUG (FRONT-CONC-1) Conciliação: a tela não contradiz o extrato
     const extrato = secaoExtrato(page);
     await expect(extrato.getByText('Conciliado', { exact: true })).toBeVisible();
     await expect(extrato).toContainText('10 transações importadas. A conciliação deste extrato foi concluída.');
-    await expect(extrato).toContainText('0237');
-    await expect(extrato).toContainText('65-4');
+    // Banco pelo nome e conta pelos últimos dígitos (FRONT-CONC-3, #772).
+    await expect(extrato).toContainText('Bradesco');
+    await expect(extrato).toContainText('final 7654');
+    await expect(extrato).not.toContainText('0237');
     await expect(extrato.getByRole('link', { name: 'Ver conciliação' })).toHaveAttribute(
       'href',
       new RegExp(`/dashboard/conciliacao/${CONCILIACAO_ID}\\?clienteId=`),
@@ -660,5 +663,218 @@ test.describe('BUG (FRONT-CONC-2) Conciliação: no celular Valor, Excluir e "Ve
     await expect(sessoesTabela.getByRole('listitem')).toHaveCount(0);
     await expect(sessoesTabela.getByRole('link', { name: 'Ver detalhes' })).toHaveCount(3);
     await expect(sessoesTabela.getByRole('row', { name: /3 \/ 4/ })).toBeVisible();
+  });
+});
+
+// FRONT-CONC-3 (#772). Criados já ligados, como os da FRONT-CONC-1 e 2: o test.fixme do
+// TEST-FRONT-3 (#782) não existia. A revisão usa a API simulada abaixo; o login e a tela
+// são reais.
+type DetalheRevisao = {
+  status?: string;
+  extrato?: Record<string, unknown> | null;
+};
+
+const bradesco = { banco: '0237', banco_nome: 'Bradesco', conta: '7654' };
+const itau = { banco: '0341', banco_nome: 'Itaú', conta: '0021' };
+
+function detalheRevisao({ status = 'em_andamento', extrato = bradesco }: DetalheRevisao = {}) {
+  return {
+    id: CONCILIACAO_ID,
+    status,
+    mes: 6,
+    ano: 2024,
+    extrato,
+    total_transacoes: 1,
+    total_conciliadas: 1,
+    total_pendentes: 0,
+    pares: {
+      automatico: [
+        {
+          id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+          transacao: { data_lancamento: '2024-06-05', descricao: 'PAGAMENTO FORNECEDOR', valor: -1000, tipo: 'debito' },
+          lancamento: { ...lancamento },
+        },
+      ],
+      provavel: [],
+      sem_par: [],
+    },
+  };
+}
+
+// Concluir responde quando `liberarConclusao` é chamado: dá para testar o modal no meio da ação.
+async function simularRevisao(page: import('@playwright/test').Page, detalhe = detalheRevisao()) {
+  let liberarConclusao: () => void = () => {};
+  const conclusaoLiberada = new Promise<void>((resolve) => {
+    liberarConclusao = resolve;
+  });
+  let atual = detalhe;
+  await page.route(
+    (url) => new RegExp(`/conciliacoes/${CONCILIACAO_ID}$`).test(url.pathname),
+    async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(atual) });
+    },
+  );
+  await page.route(
+    (url) => /\/conciliacoes\/[^/]+\/concluir$/.test(url.pathname),
+    async (route) => {
+      await conclusaoLiberada;
+      atual = { ...atual, status: 'concluida' };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: CONCILIACAO_ID, status: 'concluida' }) });
+    },
+  );
+  return { liberarConclusao };
+}
+
+async function abrirRevisao(page: import('@playwright/test').Page) {
+  await page.goto(`/dashboard/conciliacao/${CONCILIACAO_ID}`);
+  await expect(page.getByRole('heading', { name: 'Revisão da conciliação' })).toBeVisible();
+}
+
+// Elementos focáveis fora do diálogo que não estão inertes. Com o modal aberto, tem que ser
+// nenhum: nem a página, nem o menu lateral, nem o cabeçalho do AppShell.
+async function focaveisForaDoDialogo(page: import('@playwright/test').Page) {
+  return page.evaluate(() => {
+    const dialog = document.querySelector('[role="dialog"]');
+    const seletor =
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.from(document.querySelectorAll<HTMLElement>(seletor))
+      .filter((el) => !dialog?.contains(el) && !el.closest('[inert]'))
+      .map((el) => el.outerHTML.slice(0, 80));
+  });
+}
+
+const focoDentroDoDialogo = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    const dialog = document.querySelector('[role="dialog"]');
+    return Boolean(dialog && dialog.contains(document.activeElement));
+  });
+
+test.describe('BUG (FRONT-CONC-3) Conciliação: modal "Concluir" acessível pelo teclado e banco pelo nome (#772)', () => {
+  test.beforeEach(async ({ page }) => {
+    await login(page);
+  });
+
+  test('Concluir abre um diálogo com foco dentro; Esc fecha e devolve o foco ao botão', async ({ page }) => {
+    await simularRevisao(page);
+    await abrirRevisao(page);
+
+    const botao = page.getByRole('button', { name: 'Concluir conciliação' });
+    await botao.focus();
+    await page.keyboard.press('Enter');
+
+    const dialog = page.getByRole('dialog', { name: 'Concluir conciliação' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+    await expect(dialog).toHaveAccessibleDescription(/Deseja realmente concluir esta conciliação\?/);
+    expect(await focoDentroDoDialogo(page)).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).not.toBeVisible();
+    await expect(botao).toBeFocused();
+  });
+
+  test('Tab e Shift+Tab ficam presos no diálogo', async ({ page }) => {
+    await simularRevisao(page);
+    await abrirRevisao(page);
+    await page.getByRole('button', { name: 'Concluir conciliação' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Concluir conciliação' });
+    await expect(dialog).toBeVisible();
+
+    for (let i = 0; i < 5; i += 1) {
+      await page.keyboard.press('Tab');
+      expect(await focoDentroDoDialogo(page)).toBe(true);
+    }
+    for (let i = 0; i < 5; i += 1) {
+      await page.keyboard.press('Shift+Tab');
+      expect(await focoDentroDoDialogo(page)).toBe(true);
+    }
+  });
+
+  test('com o diálogo aberto o fundo fica inerte, inclusive o menu lateral; ao fechar, volta ao normal', async ({ page }) => {
+    await simularRevisao(page);
+    await abrirRevisao(page);
+    const ocultosAntes = await page.locator('[aria-hidden="true"]').count();
+    const menuContabil = page.getByRole('link', { name: 'Contábil', exact: true });
+    await expect(menuContabil).toHaveCount(1);
+    const botao = page.getByRole('button', { name: 'Concluir conciliação' });
+    await botao.click();
+    await expect(page.getByRole('dialog', { name: 'Concluir conciliação' })).toBeVisible();
+
+    expect(await focaveisForaDoDialogo(page)).toEqual([]);
+    // O menu lateral (fora do <div> da página) também sai da árvore de acessibilidade.
+    await expect(menuContabil).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('[inert]')).toHaveCount(0);
+    await expect(page.locator('[aria-hidden="true"]')).toHaveCount(ocultosAntes);
+    await expect(menuContabil).toHaveCount(1);
+    await expect(botao).toBeFocused();
+  });
+
+  test('durante a conclusão Esc não fecha; concluída, o foco vai para o download do relatório', async ({ page }) => {
+    const { liberarConclusao } = await simularRevisao(page);
+    await abrirRevisao(page);
+    await page.getByRole('button', { name: 'Concluir conciliação' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Concluir conciliação' });
+
+    await dialog.getByRole('button', { name: 'Concluir conciliação' }).click();
+    await expect(dialog.getByRole('button', { name: 'Concluindo...' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+
+    liberarConclusao();
+    await expect(dialog).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Download Relatório' })).toBeFocused();
+  });
+
+  test('breadcrumb da revisão mostra o nome do banco e o final da conta, não o código', async ({ page }) => {
+    await simularRevisao(page);
+    await abrirRevisao(page);
+
+    const trilha = page.locator('main nav').first();
+    await expect(trilha).toContainText('Bradesco · conta final 7654 — Junho/2024');
+    await expect(trilha).not.toContainText('0237');
+  });
+
+  test('dois extratos de bancos diferentes: cada revisão mostra o seu banco', async ({ page }) => {
+    let extrato: Record<string, unknown> = itau;
+    await page.route(
+      (url) => new RegExp(`/conciliacoes/${CONCILIACAO_ID}$`).test(url.pathname),
+      async (route) => {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(detalheRevisao({ extrato })) });
+      },
+    );
+
+    await abrirRevisao(page);
+    const trilha = page.locator('main nav').first();
+    await expect(trilha).toContainText('Itaú · conta final 0021 — Junho/2024');
+
+    extrato = { banco: '999', banco_nome: '999', conta: '1234' };
+    await page.reload();
+    await expect(trilha).toContainText('999 · conta final 1234 — Junho/2024');
+  });
+
+  test('tela principal: o card do extrato mostra o nome do banco e o final da conta', async ({ page }) => {
+    await simularApi(page, { extrato: { ...extratoLivre, ...itau }, lancamentos: [lancamento] });
+    await abrirEm(page, '6', '2024');
+
+    const extrato = secaoExtrato(page);
+    await expect(extrato).toContainText('Itaú');
+    await expect(extrato).toContainText('final 0021');
+    await expect(extrato).not.toContainText('0341');
+  });
+
+  test('tela principal: com o modal de lançamento aberto, o menu lateral também fica inerte', async ({ page }) => {
+    await simularApi(page, { extrato: extratoLivre, lancamentos: [lancamento] });
+    await abrirEm(page, '6', '2024');
+
+    await page.getByRole('button', { name: 'Adicionar lançamento' }).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    expect(await focaveisForaDoDialogo(page)).toEqual([]);
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('[inert]')).toHaveCount(0);
   });
 });
