@@ -5,7 +5,10 @@ import {
   arquivosParaResposta,
   resolverArquivoDownload,
   calcularTotaisProcessamento,
+  statusPublicoProcessamento,
+  totalArquivosEsperados,
   sanitizarNomeArquivo,
+  sufixoEmpresa,
 } from "../src/services/folha-status.helpers.js";
 import { PERFIS } from "../src/config/perfis.js";
 
@@ -30,6 +33,7 @@ function criarRes() {
 function criarMockSupabase() {
   const filas = new Map();
   const ultimosUpdates = new Map();
+  const ultimosNeq = new Map();
 
   function chave(tabela, metodo) {
     return `${tabela}:${metodo}`;
@@ -39,9 +43,13 @@ function criarMockSupabase() {
     clear() {
       filas.clear();
       ultimosUpdates.clear();
+      ultimosNeq.clear();
     },
     ultimoUpdate(tabela) {
       return ultimosUpdates.get(tabela);
+    },
+    ultimoNeq(tabela) {
+      return ultimosNeq.get(tabela);
     },
     queue(tabela, metodo, resultado) {
       const k = chave(tabela, metodo);
@@ -78,6 +86,13 @@ function criarMockSupabase() {
         in() {
           return builder;
         },
+        neq(coluna, valor) {
+          ultimosNeq.set(tabela, [coluna, valor]);
+          return builder;
+        },
+        not() { return builder; },
+        order() { return builder; },
+        range() { return builder; },
         maybeSingle() {
           return Promise.resolve(consumir("maybeSingle"));
         },
@@ -110,11 +125,14 @@ function criarMockSupabase() {
   };
 }
 
+const chamadasHolerite = [];
+
 describe("dispararPipelineAutomatico (BK-FOLHA-AUTO-PIPELINE)", () => {
   const mockDb = criarMockSupabase();
   let dispararPipelineAutomatico;
   let gerarSaidaFolha;
   let erroLog;
+  const marcosChamados = [];
 
   before(async () => {
     mock.module("../src/config/database.js", { defaultExport: mockDb });
@@ -127,24 +145,34 @@ describe("dispararPipelineAutomatico (BK-FOLHA-AUTO-PIPELINE)", () => {
           linhas: [{ empresa: "Padaria", funcionario: "João", cpf: "111.111.111-11" }],
           erros: [],
         }),
-        calcularFolhaFuncionario: (linha) => ({
-          empresa: linha.empresa,
-          funcionario: linha.funcionario,
-          cpf: linha.cpf,
-          salario_bruto: 3000,
-          inss: 300,
-          fgts: 240,
-          ir: 100,
-          liquido: 2600,
+        calcularFolhaLinhas: (linhas) => ({
+          calculos: linhas.map((linha) => ({
+            empresa: linha.empresa,
+            funcionario: linha.funcionario,
+            cpf: linha.cpf,
+            salario_bruto: 3000,
+            inss: 300,
+            fgts: 240,
+            ir: 100,
+            liquido: 2600,
+          })),
+          erros: [],
         }),
-        gerarHoleritePDF: async () => Buffer.from("holerite"),
+        resolverTabelaFolha: () => ({}),
+        TabelaFolhaAusenteError: class TabelaFolhaAusenteError extends Error {},
+        gerarHoleritePDF: async (...args) => {
+          chamadasHolerite.push(args);
+          return Buffer.from("holerite");
+        },
         gerarRelatorioFechamentoPDF: async () => Buffer.from("relatorio"),
         calcularTotaisEmpresa: () => ({
           totalFuncionarios: 1,
-          totalBruto: 3000,
-          totalEncargos: 640,
+          totalProventos: 3000,
+          totalDescontos: 400,
+          totalFgts: 240,
           totalLiquido: 2600,
         }),
+        resolverCnpjsEmpresas: () => new Map([["Padaria", "11222333000181"]]),
       },
     });
 
@@ -157,8 +185,24 @@ describe("dispararPipelineAutomatico (BK-FOLHA-AUTO-PIPELINE)", () => {
         arquivosParaResposta,
         resolverArquivoDownload,
         calcularTotaisProcessamento,
+        statusPublicoProcessamento,
+        totalArquivosEsperados,
         sanitizarNomeArquivo,
+        sufixoEmpresa,
         registrarEventoConclusaoFolha: async () => ({ registrado: true, descricao: "ok" }),
+      },
+    });
+
+    // FOLHA-8 (#748): o checklist tem suíte própria (folha-checklist*.test.js). Aqui só
+    // importa EM QUE PONTO do pipeline cada marco é chamado; as consultas dele não podem
+    // consumir as filas deste mock.
+    mock.module("../src/services/folha-checklist.service.js", {
+      namedExports: {
+        MARCOS_FOLHA: { RECEBIDA: "recebida", CALCULADA: "calculada", HOLERITES: "holerites" },
+        avancarChecklistFolha: async (processamentoId, marco) => {
+          marcosChamados.push([processamentoId, marco]);
+          return { etapasConcluidas: 0, processoConcluido: false };
+        },
       },
     });
 
@@ -169,6 +213,8 @@ describe("dispararPipelineAutomatico (BK-FOLHA-AUTO-PIPELINE)", () => {
 
   beforeEach(() => {
     mockDb.clear();
+    marcosChamados.length = 0;
+    chamadasHolerite.length = 0;
     erroLog = mock.method(console, "error", () => {});
   });
 
@@ -212,12 +258,16 @@ describe("dispararPipelineAutomatico (BK-FOLHA-AUTO-PIPELINE)", () => {
 
     await dispararPipelineAutomatico(PROC_ID);
 
+    // FOLHA-8: cálculo concluído e saída com 200 avançam o checklist, nessa ordem.
+    assert.deepEqual(marcosChamados, [[PROC_ID, "calculada"], [PROC_ID, "holerites"]]);
+
     assert.equal(erroLog.mock.callCount(), 0, "não deveria logar erro no caminho feliz");
     assert.equal(mockDb.restantes(), 0, "todas as etapas do pipeline (calc + saída) devem ter sido consumidas");
 
     const ultimoUpdate = mockDb.ultimoUpdate("processamentos_folha");
     assert.equal(ultimoUpdate.saida_status, "ok");
     assert.equal(ultimoUpdate.motivo_erro, null);
+    assert.equal(ultimoUpdate.status, "concluido", "só vira concluido quando os arquivos terminam (#743)");
   });
 
   it("cálculo falha → geração de saída não roda e falha fica registrada", async () => {
@@ -246,9 +296,10 @@ describe("dispararPipelineAutomatico (BK-FOLHA-AUTO-PIPELINE)", () => {
     );
     assert.equal(logsDoPipeline.length, 1);
     assert.match(logsDoPipeline[0].arguments[0], /Cálculo automático não concluído/);
+    assert.deepEqual(marcosChamados, [], "falha no cálculo não conclui etapa (FOLHA-8)");
   });
 
-  it("geração de saída falha → status continua concluido (retry idempotente continua possível), motivo fica registrado e saida_status vira erro", async () => {
+  it("geração de saída falha → status fica calculado, não concluido (retry idempotente continua possível), motivo fica registrado e saida_status vira erro", async () => {
     // calcularFolha: sucesso completo (mesma sequência do caminho feliz)
     mockDb.queue("processamentos_folha", "maybeSingle", {
       data: { id: PROC_ID, cliente_id: CLIENTE_A, status: "pendente", arquivo_origem_path: "x.xlsx" },
@@ -281,7 +332,7 @@ describe("dispararPipelineAutomatico (BK-FOLHA-AUTO-PIPELINE)", () => {
 
     const ultimoUpdate = mockDb.ultimoUpdate("processamentos_folha");
     assert.ok(ultimoUpdate, "deveria ter chamado update em processamentos_folha");
-    assert.equal(ultimoUpdate.status, undefined, "status não pode ser sobrescrito — senão o retry via /gerar-saida fica bloqueado pelo guard de status");
+    assert.equal(ultimoUpdate.status, "calculado", "falha de arquivo deixa calculado (nem concluido, nem erro: erro bloquearia o retry via /gerar-saida, #743)");
     assert.match(ultimoUpdate.motivo_erro, /holerite/);
     assert.equal(ultimoUpdate.saida_status, "erro", "saida_status precisa distinguir a falha independente de status (#440)");
 
@@ -290,6 +341,7 @@ describe("dispararPipelineAutomatico (BK-FOLHA-AUTO-PIPELINE)", () => {
     );
     assert.equal(logsDoPipeline.length, 1);
     assert.match(logsDoPipeline[0].arguments[0], /Geração de saída automática não concluída/);
+    assert.deepEqual(marcosChamados, [[PROC_ID, "calculada"]], "falha na geração não conclui a etapa dos holerites (FOLHA-8)");
   });
 
   // Cobre o caminho HTTP direto (POST /:id/gerar-saida) — o retry manual que o usuário
@@ -306,6 +358,57 @@ describe("dispararPipelineAutomatico (BK-FOLHA-AUTO-PIPELINE)", () => {
       ...overrides,
     };
   }
+
+  const CALCULO_PENDENTE = { id: "calc-1", empresa: "Padaria", funcionario: "João", cpf: "111.111.111-11", holerite_path: null };
+
+  it("retry manual: PDFs gerados mas a gravação do concluido falha → 500 (não 200 com a folha presa), e um novo retry fecha (#743)", async () => {
+    mockDb.queue("processamentos_folha", "maybeSingle", {
+      data: { id: PROC_ID, cliente_id: CLIENTE_A, status: "calculado", mes_referencia: "2026-07-01" },
+      error: null,
+    });
+    mockDb.queue("folha_calculos", "await", { data: [CALCULO_PENDENTE], error: null });
+    mockDb.queue("folha_calculos", "await", { data: null, error: null });
+    mockDb.queue("folha_relatorios", "maybeSingle", { data: null, error: null });
+    mockDb.queue("folha_relatorios", "await", { data: null, error: null });
+    mockDb.queue("processamentos_folha", "await", { data: null, error: { message: "update falhou" } });
+
+    const res = criarRes();
+    await gerarSaidaFolha(reqRetry(), res);
+
+    assert.equal(res.statusCode, 500);
+    assert.match(res.body.erro, /Tente gerar novamente/);
+    assert.equal(mockDb.restantes(), 0);
+    assert.equal(mockDb.ultimoUpdate("processamentos_folha").status, "concluido", "tentou gravar a conclusão");
+
+    // Novo retry: o holerite e o relatório já existem (idempotente), só a gravação se repete.
+    mockDb.queue("processamentos_folha", "maybeSingle", {
+      data: { id: PROC_ID, cliente_id: CLIENTE_A, status: "calculado", mes_referencia: "2026-07-01" },
+      error: null,
+    });
+    mockDb.queue("folha_calculos", "await", { data: [{ ...CALCULO_PENDENTE, holerite_path: "p/h.pdf" }], error: null });
+    mockDb.queue("folha_relatorios", "maybeSingle", { data: { id: "rel-1" }, error: null });
+    mockDb.queue("processamentos_folha", "await", { data: null, error: null });
+
+    const res2 = criarRes();
+    await gerarSaidaFolha(reqRetry(), res2);
+    assert.equal(res2.statusCode, 200);
+    assert.equal(mockDb.ultimoUpdate("processamentos_folha").status, "concluido");
+  });
+
+  it("retry numa folha já concluída que falha por causa passageira: o update de erro exclui 'concluido' (não bloqueia o download) (#743)", async () => {
+    mockDb.queue("processamentos_folha", "maybeSingle", {
+      data: { id: PROC_ID, cliente_id: CLIENTE_A, status: "concluido", mes_referencia: "2026-07-01" },
+      error: null,
+    });
+    mockDb.queue("folha_calculos", "await", { data: null, error: { message: "timeout transitório" } });
+    mockDb.queue("processamentos_folha", "await", { data: null, error: null });
+
+    const res = criarRes();
+    await gerarSaidaFolha(reqRetry(), res);
+
+    assert.equal(res.statusCode, 500);
+    assert.deepEqual(mockDb.ultimoNeq("processamentos_folha"), ["status", "concluido"]);
+  });
 
   it("retry manual (POST /:id/gerar-saida) tem sucesso → grava saida_status ok", async () => {
     mockDb.queue("processamentos_folha", "maybeSingle", {
@@ -332,9 +435,10 @@ describe("dispararPipelineAutomatico (BK-FOLHA-AUTO-PIPELINE)", () => {
     const ultimoUpdate = mockDb.ultimoUpdate("processamentos_folha");
     assert.equal(ultimoUpdate.saida_status, "ok");
     assert.equal(ultimoUpdate.motivo_erro, null);
+    assert.deepEqual(marcosChamados, [[PROC_ID, "holerites"]], "o retry com 200 conclui a etapa dos holerites (FOLHA-8)");
   });
 
-  it("retry manual (POST /:id/gerar-saida) falha → grava saida_status erro sem mudar status", async () => {
+  it("retry manual (POST /:id/gerar-saida) falha → grava saida_status erro e mantém status calculado", async () => {
     mockDb.queue("processamentos_folha", "maybeSingle", {
       data: { id: PROC_ID, cliente_id: CLIENTE_A, status: "concluido", mes_referencia: "2026-07-01" },
       error: null,
@@ -355,9 +459,10 @@ describe("dispararPipelineAutomatico (BK-FOLHA-AUTO-PIPELINE)", () => {
     assert.equal(mockDb.restantes(), 0);
 
     const ultimoUpdate = mockDb.ultimoUpdate("processamentos_folha");
-    assert.equal(ultimoUpdate.status, undefined);
+    assert.equal(ultimoUpdate.status, "calculado");
     assert.equal(ultimoUpdate.saida_status, "erro");
     assert.match(ultimoUpdate.motivo_erro, /holerite/);
+    assert.deepEqual(marcosChamados, []);
   });
 
   it("retry manual bloqueado por guard (cálculo ainda não concluído) não mexe em saida_status", async () => {
@@ -418,5 +523,30 @@ describe("dispararPipelineAutomatico (BK-FOLHA-AUTO-PIPELINE)", () => {
     assert.equal(res.statusCode, 500);
     assert.equal(mockDb.restantes(), 0);
     assert.equal(mockDb.ultimoUpdate("processamentos_folha").saida_status, "erro");
+  });
+
+  it("holerite recebe o CNPJ dentro do cálculo e a competência como terceiro argumento (#745)", async () => {
+    mockDb.queue("processamentos_folha", "maybeSingle", {
+      data: { id: PROC_ID, cliente_id: CLIENTE_A, status: "concluido", mes_referencia: "2026-07-01" },
+      error: null,
+    });
+    mockDb.queue("folha_calculos", "await", {
+      data: [{ id: "calc-1", empresa: "Padaria", funcionario: "João", cpf: "111.111.111-11", holerite_path: null }],
+      error: null,
+    });
+    mockDb.queue("clientes", "maybeSingle", { data: { nome: "Padaria", cnpj: "11222333000181" }, error: null });
+    mockDb.queue("folha_calculos", "await", { data: null, error: null });
+    mockDb.queue("folha_relatorios", "maybeSingle", { data: null, error: null });
+    mockDb.queue("folha_relatorios", "await", { data: null, error: null });
+    mockDb.queue("processamentos_folha", "await", { data: null, error: null });
+
+    const res = criarRes();
+    await gerarSaidaFolha(reqRetry(), res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(chamadasHolerite.length, 1);
+    assert.equal(chamadasHolerite[0].length, 3);
+    assert.equal(chamadasHolerite[0][2], "2026-07-01");
+    assert.equal(chamadasHolerite[0][0].cnpj_empresa, "11222333000181");
   });
 });

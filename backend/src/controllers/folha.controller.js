@@ -1,24 +1,33 @@
 import supabase from "../config/database.js";
+import { contextoDb, servicoDb } from "../config/db-usuario.js";
 import {
   gerarTemplateFolha,
   validarColunasPlanilha,
   lerLinhasPlanilha,
-  calcularFolhaFuncionario,
+  calcularFolhaLinhas,
+  resolverTabelaFolha,
+  TabelaFolhaAusenteError,
   gerarHoleritePDF,
   gerarRelatorioFechamentoPDF,
   calcularTotaisEmpresa,
+  resolverCnpjsEmpresas,
 } from "../services/folha.service.js";
 import {
   montarListaArquivos,
   arquivosParaResposta,
   resolverArquivoDownload,
   calcularTotaisProcessamento,
+  statusPublicoProcessamento,
+  totalArquivosEsperados,
   registrarEventoConclusaoFolha,
   sanitizarNomeArquivo,
+  sufixoEmpresa,
 } from "../services/folha-status.service.js";
-import { validarTokenLicenca } from "../services/licenca.service.js";
+import { avancarChecklistFolha, MARCOS_FOLHA } from "../services/folha-checklist.service.js";
+import { marcarVigentes } from "../services/folha-listagem.service.js";
 import { resolverClienteId } from "../middlewares/permissao.middleware.js";
 import { PERFIS } from "../config/perfis.js";
+import { atualizarApuracoesAposFolha } from "./apuracoes.controller.js";
 
 const REGEX_MES_REFERENCIA = /^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/;
 
@@ -63,7 +72,18 @@ export async function baixarTemplate(req, res) {
   }
 }
 
-async function processarUploadFolha(req, res, clienteId) {
+// Mensagem legível quando a competência não tem tabela fiscal cadastrada; null quando tem.
+function verificarTabelaCompetencia(mesReferencia) {
+  try {
+    resolverTabelaFolha(mesReferencia);
+    return null;
+  } catch (err) {
+    if (err instanceof TabelaFolhaAusenteError) return err.message;
+    throw err;
+  }
+}
+
+async function processarUploadFolha(req, res, clienteId, { origem, enviadoPor }) {
   if (!req.file) {
     return res.status(400).json({ erro: "Planilha é obrigatória" });
   }
@@ -81,11 +101,20 @@ async function processarUploadFolha(req, res, clienteId) {
   const mesReferencia = `${mesReferenciaBruto.slice(0, 7)}-01`;
 
   try {
-    const { valido, faltando } = await validarColunasPlanilha(req.file.buffer);
+    // Competência sem tabela INSS/IRRF é recusada aqui, antes do storage e do insert
+    // (#744): sem tabela não há folha possível, e o 400 faz o agente local mover o
+    // arquivo para rejeitados com o aviso do Windows.
+    const erroTabela = verificarTabelaCompetencia(mesReferencia);
+    if (erroTabela) {
+      return res.status(400).json({ erro: erroTabela });
+    }
+
+    const { valido, faltando, motivo } = await validarColunasPlanilha(req.file.buffer);
 
     if (!valido) {
+      // `motivo` só existe quando o problema não é coluna faltando (arquivo inválido, planilha vazia).
       return res.status(400).json({
-        erro: "Planilha com colunas obrigatórias faltando",
+        erro: motivo || "Planilha com colunas obrigatórias faltando",
         faltando,
       });
     }
@@ -112,6 +141,8 @@ async function processarUploadFolha(req, res, clienteId) {
         mes_referencia: mesReferencia,
         status: "pendente",
         arquivo_origem_path: caminhoStorage,
+        origem,
+        enviado_por: enviadoPor,
       })
       .select("id")
       .single();
@@ -128,6 +159,16 @@ async function processarUploadFolha(req, res, clienteId) {
 
       return res.status(500).json({ erro: "Erro ao registrar processamento da folha" });
     }
+
+    // DAS-3: a folha nova vale para a apuração desde que é gravada. Enquanto
+    // não conclui (pendente, processando ou erro), o DAS do mês não fica
+    // "verificado", nem se o pipeline não chegar a pegar a linha.
+    await sincronizarApuracoes({ cliente_id: clienteId, mes_referencia: mesReferencia });
+
+    // FOLHA-8 (#748): upload aceito conclui "Planilha da folha recebida" e cria o processo
+    // do mês se faltar. Antes do pipeline, para o processo já existir nos marcos seguintes.
+    // Nunca lança; falha vai para o log e o próximo marco recupera (catch-up).
+    await avancarChecklistFolha(data.id, MARCOS_FOLHA.RECEBIDA);
 
     // BK-FOLHA-AUTO-PIPELINE: dispara cálculo + geração de saída em background — não
     // espera o pipeline terminar pra responder o upload (a tela de status já faz
@@ -150,19 +191,16 @@ async function processarUploadFolha(req, res, clienteId) {
 // Upload via web/dashboard — JWT + perfil.
 export async function uploadFolha(req, res) {
   const clienteId = resolverClienteId(req);
-  return processarUploadFolha(req, res, clienteId);
+  return processarUploadFolha(req, res, clienteId, {
+    origem: "web",
+    enviadoPor: req.usuario?.id ?? null,
+  });
 }
 
 // Upload via agente local — x-licenca-token.
 export async function uploadFolhaAgente(req, res) {
-  const token = req.headers["x-licenca-token"];
-  const licenca = await validarTokenLicenca(token);
-
-  if (!licenca) {
-    return res.status(401).json({ erro: "Token de licença inválido ou expirado" });
-  }
-
-  return processarUploadFolha(req, res, licenca.cliente_id);
+  // Token já validado por exigirLicencaAgente (antes do multer).
+  return processarUploadFolha(req, res, req.licenca.cliente_id, { origem: "agente", enviadoPor: null });
 }
 
 // Lê a planilha salva em BK-FOLHA-UPLOAD, calcula INSS/FGTS/IR/líquido por funcionário
@@ -224,15 +262,31 @@ export async function calcularFolha(req, res) {
 
     if (erros.length > 0) {
       console.error("[folha.controller] Planilha com linhas inválidas:", JSON.stringify(erros));
-      await marcarErro(processamentoId, `Planilha com ${erros.length} linha(s) inválida(s)`);
+      // Erro sem linha (planilha vazia) já é a mensagem completa; senão fica a contagem e o
+      // detalhe por linha vai para erros_planilha, que o GET /folha/:id devolve ao contador.
+      const motivoUnico = erros.length === 1 && erros[0].linha === null ? erros[0].motivos[0] : null;
+      await marcarErro(
+        processamentoId,
+        motivoUnico || `Planilha com ${erros.length} linha(s) inválida(s)`,
+        erros,
+      );
       return res.status(422).json({ erro: "Planilha com linhas inválidas", detalhes: erros });
     }
 
     // mes_referencia do processamento seleciona a tabela fiscal (INSS/IRRF) da
     // competência — recálculo de folha antiga usa a tabela da época (#437).
-    const calculos = linhas.map((linha) => ({
+    const resultado = calcularFolhaLinhas(linhas, processamento.mes_referencia);
+
+    // Líquido negativo (#744): o processamento inteiro é recusado, nenhuma linha gravada.
+    if (resultado.erros.length > 0) {
+      console.error("[folha.controller] Linhas com líquido negativo:", JSON.stringify(resultado.erros));
+      await marcarErro(processamentoId, `Planilha com ${resultado.erros.length} linha(s) inválida(s)`);
+      return res.status(422).json({ erro: "Planilha com linhas inválidas", detalhes: resultado.erros });
+    }
+
+    const calculos = resultado.calculos.map((calculo) => ({
       processamento_id: processamentoId,
-      ...calcularFolhaFuncionario(linha, processamento.mes_referencia),
+      ...calculo,
     }));
 
     const { error: erroInsert } = await supabase.from("folha_calculos").insert(calculos);
@@ -243,7 +297,15 @@ export async function calcularFolha(req, res) {
       return res.status(500).json({ erro: "Erro ao salvar cálculos da folha" });
     }
 
-    await supabase.from("processamentos_folha").update({ status: "concluido" }).eq("id", processamentoId);
+    const { error: erroConcluir } = await supabase
+      .from("processamentos_folha")
+      .update({ status: "calculado", erros_planilha: null })
+      .eq("id", processamentoId);
+
+    // O checklist registra a conclusão do cálculo após gravar o status. Os PDFs ainda estão pendentes.
+    if (!erroConcluir) {
+      await avancarChecklistFolha(processamentoId, MARCOS_FOLHA.CALCULADA);
+    }
 
     const totais = calculos.reduce(
       (acc, calculo) => ({
@@ -262,6 +324,12 @@ export async function calcularFolha(req, res) {
       totais,
     });
   } catch (err) {
+    // Processamento que já estava pendente com competência sem tabela (gravado antes
+    // da recusa no upload, #744): mensagem legível no lugar do erro genérico.
+    if (err instanceof TabelaFolhaAusenteError) {
+      await marcarErro(processamentoId, err.message);
+      return res.status(422).json({ erro: err.message });
+    }
     console.error("[folha.controller] Erro inesperado ao calcular folha:", err.message);
     await marcarErro(processamentoId, "Erro inesperado ao calcular folha");
     return res.status(500).json({ erro: "Erro ao calcular folha" });
@@ -299,13 +367,14 @@ async function gerarSaidaFolhaCore(req, res) {
     return res.status(404).json({ erro: "Processamento não encontrado" });
   }
 
-  if (processamento.status !== "concluido") {
+  // Aceita calculado (primeira geração e retry após falha) e concluido (reexecução idempotente).
+  if (!["calculado", "concluido"].includes(processamento.status)) {
     return res.status(409).json({ erro: "Cálculo da folha ainda não foi concluído para este processamento" });
   }
 
   // Só persiste o resultado após confirmar existência, dono e cálculo concluído.
   // Uma falha na busca inicial não autoriza escrever no ID recebido na URL.
-  res.geracaoIniciada = true;
+  res.processamentoAutorizado = processamento;
 
   const { data: calculos, error: erroCalculos } = await supabase
     .from("folha_calculos")
@@ -329,16 +398,39 @@ async function gerarSaidaFolhaCore(req, res) {
     const mesReferenciaArquivo = processamento.mes_referencia.slice(0, 7);
     const mesReferenciaFormatado = formatarMesReferencia(processamento.mes_referencia);
 
+    // CNPJ do empregador (#745): o da planilha; sem ele, o do cadastro do cliente quando a
+    // empresa se liga a ele (ver resolverCnpjsEmpresas). Falha na consulta não trava a folha.
+    let clienteCadastro = null;
+    if (calculos.some((calculo) => !calculo.cnpj_empresa)) {
+      const { data, error: erroCliente } = await supabase
+        .from("clientes")
+        .select("nome, cnpj")
+        .eq("id", processamento.cliente_id)
+        .maybeSingle();
+      if (erroCliente) {
+        console.error("[folha.controller] Erro ao buscar CNPJ do cliente:", erroCliente.message);
+      } else {
+        clienteCadastro = data;
+      }
+    }
+    const cnpjPorEmpresa = resolverCnpjsEmpresas(calculos, clienteCadastro);
+
     let holeritesGerados = 0;
 
     for (const calculo of calculos) {
       if (calculo.holerite_path) continue;
 
-      const buffer = await gerarHoleritePDF(calculo, mesReferenciaFormatado);
+      const buffer = await gerarHoleritePDF(
+        { ...calculo, cnpj_empresa: cnpjPorEmpresa.get(calculo.empresa) ?? null },
+        mesReferenciaFormatado,
+        processamento.mes_referencia,
+      );
       // id da linha de folha_calculos no nome (não o CPF): dois funcionários com o mesmo
-      // nome na mesma empresa (comum: "Maria Silva") colidiriam no path e o segundo upload
-      // falharia (upsert:false). O id garante unicidade sem expor o CPF no storage,
-      // na URL de download ou em log HTTP (LGPD / BUG-FOLHA-07).
+      // nome na mesma empresa (comum: "Maria Silva") colidiriam no path. O id garante
+      // unicidade sem expor o CPF no storage, na URL de download ou em log HTTP
+      // (LGPD / BUG-FOLHA-07). Com o caminho único por cálculo e o PDF saindo do mesmo
+      // cálculo, upsert:true torna o retry idempotente: se o upload deu certo mas o UPDATE
+      // de holerite_path se perdeu, regravar o mesmo arquivo não pode falhar para sempre.
       const nomeArquivo = `holerite_${sanitizarNomeArquivo(calculo.empresa)}_${sanitizarNomeArquivo(calculo.funcionario)}_${calculo.id}_${mesReferenciaArquivo}.pdf`;
       // processamento_id no caminho evita colisão entre processamentos diferentes do
       // mesmo cliente/mês (ex: planilha reenviada e recalculada após correção).
@@ -346,11 +438,13 @@ async function gerarSaidaFolhaCore(req, res) {
 
       const { error: erroUpload } = await supabase.storage
         .from("folhas-pagamento")
-        .upload(caminhoStorage, buffer, { contentType: "application/pdf", upsert: false });
+        .upload(caminhoStorage, buffer, { contentType: "application/pdf", upsert: true });
 
       if (erroUpload) {
         console.error("[folha.controller] Erro ao salvar holerite:", erroUpload.message);
-        return res.status(500).json({ erro: `Erro ao gerar holerite de ${calculo.funcionario}` });
+        return res.status(500).json({
+          erro: `Não foi possível gerar o holerite de ${calculo.funcionario}. Clique em Tentar novamente; se continuar, fale com o suporte.`,
+        });
       }
 
       const { error: erroUpdate } = await supabase
@@ -360,7 +454,9 @@ async function gerarSaidaFolhaCore(req, res) {
 
       if (erroUpdate) {
         console.error("[folha.controller] Erro ao registrar holerite gerado:", erroUpdate.message);
-        return res.status(500).json({ erro: "Erro ao registrar holerite gerado" });
+        return res.status(500).json({
+          erro: `Não foi possível registrar o holerite de ${calculo.funcionario}. Clique em Tentar novamente; se continuar, fale com o suporte.`,
+        });
       }
 
       holeritesGerados++;
@@ -392,39 +488,51 @@ async function gerarSaidaFolhaCore(req, res) {
       const totais = calcularTotaisEmpresa(calculosDaEmpresa);
       const buffer = await gerarRelatorioFechamentoPDF({
         empresa,
+        cnpjEmpresa: cnpjPorEmpresa.get(empresa),
         mesReferenciaFormatado,
         calculos: calculosDaEmpresa,
         totais,
       });
 
-      const nomeArquivo = `relatorio_fechamento_${sanitizarNomeArquivo(empresa)}_${mesReferenciaArquivo}.pdf`;
+      // Hash do nome bruto no caminho: "Padaria Pão Quente" e "Padaria Pao Quente"
+      // sanitizam igual e, com upsert:true, uma sobrescreveria o PDF da outra. O nome que o
+      // contador vê no download não tem o hash (nomeExibicaoRelatorio).
+      const nomeArquivo = `relatorio_fechamento_${sanitizarNomeArquivo(empresa)}_${sufixoEmpresa(empresa)}_${mesReferenciaArquivo}.pdf`;
       const caminhoStorage = `clientes/${processamento.cliente_id}/${mesReferenciaArquivo}/${processamentoId}/relatorios/${nomeArquivo}`;
 
       const { error: erroUpload } = await supabase.storage
         .from("folhas-pagamento")
-        .upload(caminhoStorage, buffer, { contentType: "application/pdf", upsert: false });
+        .upload(caminhoStorage, buffer, { contentType: "application/pdf", upsert: true });
 
       if (erroUpload) {
         console.error("[folha.controller] Erro ao salvar relatório:", erroUpload.message);
-        return res.status(500).json({ erro: `Erro ao gerar relatório de ${empresa}` });
+        return res.status(500).json({
+          erro: `Não foi possível gerar o relatório de ${empresa}. Clique em Tentar novamente; se continuar, fale com o suporte.`,
+        });
       }
 
       const { error: erroInsert } = await supabase.from("folha_relatorios").insert({
         processamento_id: processamentoId,
         empresa,
         total_funcionarios: totais.totalFuncionarios,
-        total_bruto: totais.totalBruto,
-        total_encargos: totais.totalEncargos,
+        // total_bruto guarda os proventos (salário + HE) e total_encargos só o FGTS do
+        // empregador (#745); INSS/IRRF são descontos do funcionário, não encargo.
+        total_bruto: totais.totalProventos,
+        total_encargos: totais.totalFgts,
         total_liquido: totais.totalLiquido,
         arquivo_path: caminhoStorage,
       });
 
-      if (erroInsert) {
+      // 23505 (UNIQUE processamento_id + empresa): outra chamada de gerar-saida já registrou
+      // este relatório (o PDF é o mesmo, upsert). Não é erro e não conta como gerado aqui.
+      if (erroInsert && erroInsert.code !== "23505") {
         console.error("[folha.controller] Erro ao registrar relatório gerado:", erroInsert.message);
-        return res.status(500).json({ erro: "Erro ao registrar relatório gerado" });
+        return res.status(500).json({
+          erro: `Não foi possível registrar o relatório de ${empresa}. Clique em Tentar novamente; se continuar, fale com o suporte.`,
+        });
       }
 
-      relatoriosGerados++;
+      if (!erroInsert) relatoriosGerados++;
     }
 
     const empresas = Array.from(calculosPorEmpresa.keys());
@@ -458,15 +566,17 @@ async function gerarSaidaFolhaCore(req, res) {
 
 // Pipeline automático e retry manual registram o mesmo resultado, somente depois
 // de passar pelos guards de identidade, autorização e estado (#440).
+// Devolve false só quando a geração deu certo mas a conclusão não pôde ser gravada.
 async function finalizarGeracaoSaida(processamentoId, respostaInterna) {
-  if (!respostaInterna.geracaoIniciada) {
-    return;
+  const { processamentoAutorizado: processamento } = respostaInterna;
+  if (!processamento) {
+    return true;
   }
 
   if (respostaInterna.statusCode === 200) {
     const { error } = await supabase
       .from("processamentos_folha")
-      .update({ saida_status: "ok", motivo_erro: null })
+      .update({ status: "concluido", saida_status: "ok", motivo_erro: null })
       .eq("id", processamentoId);
 
     if (error) {
@@ -474,20 +584,38 @@ async function finalizarGeracaoSaida(processamentoId, respostaInterna) {
         "[folha.controller] Falha ao registrar sucesso da geração de saída:",
         error.message,
       );
+      return false;
     }
-    return;
+
+    // FOLHA-8 (#748): "Holerites e relatório de fechamento gerados". Cobre o pipeline
+    // automático e o retry POST /:id/gerar-saida, que passam os dois por aqui.
+    await sincronizarApuracoes(processamento);
+    await avancarChecklistFolha(processamentoId, MARCOS_FOLHA.HOLERITES);
+    return true;
   }
 
   await registrarFalhaGeracaoSaida(
     processamentoId,
     respostaInterna.body?.erro || "Falha ao gerar holerites/relatórios da folha",
   );
+  return true;
 }
 
 async function executarEFinalizarSaida(req) {
   const respostaInterna = criarRespostaInterna();
   await gerarSaidaFolhaCore(req, respostaInterna);
-  await finalizarGeracaoSaida(req.params.processamento_id, respostaInterna);
+  const conclusaoGravada = await finalizarGeracaoSaida(req.params.processamento_id, respostaInterna);
+
+  if (!conclusaoGravada) {
+    // Os PDFs existem, mas o status não virou concluido: responder 200 esconderia uma folha
+    // presa em "processando" com download bloqueado. O retry é seguro (gerar-saida aceita
+    // "calculado" e pula o que já foi gerado) e só repete a gravação do status.
+    respostaInterna.statusCode = 500;
+    respostaInterna.body = {
+      erro: "Arquivos gerados, mas não foi possível registrar a conclusão da folha. Tente gerar novamente.",
+    };
+  }
+
   return respostaInterna;
 }
 
@@ -528,17 +656,20 @@ function criarRespostaInterna() {
 
 // Registra motivo + saida_status = 'erro' de uma falha na geração de saída SEM mudar
 // `status` pra "erro" (#440). gerarSaidaFolhaCore só reprocessa (idempotente: pula
-// holerite/relatório já gerado) quando o processamento ainda está "concluido" — se
+// holerite/relatório já gerado) quando o processamento está "calculado"/"concluido" — se
 // `status` virasse "erro" aqui, o retry via POST /:id/gerar-saida ficaria bloqueado pelo
 // próprio guard de status, e a única saída seria recalcular do zero em POST /:id/calcular,
 // que duplicaria as linhas já inseridas em folha_calculos (esse insert não é idempotente).
-// `status` continua "concluido" de propósito — o cálculo realmente terminou, só a geração
-// de arquivos que falhou; `saida_status` é quem carrega esse sinal pra tela.
+// `status` volta a "calculado" (#743): o cálculo terminou, mas o processamento não está
+// concluído enquanto os arquivos falham. Só um retry bem-sucedido o leva a "concluido".
+// Folha que JÁ está "concluido" nunca é rebaixada: uma nova tentativa que falha por causa
+// passageira (ex.: leitura dos cálculos) não pode bloquear o download de arquivos prontos.
 async function registrarFalhaGeracaoSaida(processamentoId, motivo) {
   const { error } = await supabase
     .from("processamentos_folha")
-    .update({ motivo_erro: motivo, saida_status: "erro" })
-    .eq("id", processamentoId);
+    .update({ status: "calculado", motivo_erro: motivo, saida_status: "erro" })
+    .eq("id", processamentoId)
+    .neq("status", "concluido");
 
   if (error) {
     console.error(
@@ -590,13 +721,69 @@ export async function dispararPipelineAutomatico(processamentoId) {
   }
 }
 
+// Listagem dos processamentos do escritório, mais recentes primeiro (FOLHA-6). Traz
+// uploads web e do agente; `vigente` marca o que a Apuração lê em cada competência.
+export async function listarProcessamentosFolha(req, res) {
+  const clienteId = resolverClienteId(req);
+
+  if (!clienteId) {
+    return res.status(400).json({ erro: "cliente_id é obrigatório" });
+  }
+
+  const { mes_referencia: mesBruto } = req.query;
+  if (mesBruto !== undefined && !REGEX_MES_REFERENCIA.test(mesBruto)) {
+    return res.status(400).json({ erro: "mes_referencia deve estar no formato YYYY-MM" });
+  }
+
+  let query = supabase
+    .from("processamentos_folha")
+    .select("id, mes_referencia, status, saida_status, origem, enviado_por, criado_em")
+    .eq("cliente_id", clienteId)
+    .order("criado_em", { ascending: false })
+    .order("id")
+    .limit(200);
+  if (mesBruto) {
+    query = query.eq("mes_referencia", `${mesBruto.slice(0, 7)}-01`);
+  }
+
+  const { data: processamentos, error } = await query;
+
+  if (error) {
+    console.error("[folha.controller] Erro ao listar processamentos:", error.message);
+    return res.status(500).json({ erro: "Erro ao listar processamentos da folha" });
+  }
+
+  const idsEnvio = [...new Set((processamentos || []).map((p) => p.enviado_por).filter(Boolean))];
+  const nomes = new Map();
+  if (idsEnvio.length > 0) {
+    const { data: usuarios, error: erroUsuarios } = await supabase
+      .from("usuarios")
+      .select("id, nome")
+      .in("id", idsEnvio);
+    if (erroUsuarios) {
+      console.error("[folha.controller] Erro ao buscar remetentes:", erroUsuarios.message);
+      return res.status(500).json({ erro: "Erro ao listar processamentos da folha" });
+    }
+    for (const usuario of usuarios || []) nomes.set(usuario.id, usuario.nome);
+  }
+
+  // Mesmo status público do GET /:id: "calculado" (PDFs pendentes ou com falha) não vaza.
+  const lista = marcarVigentes(processamentos || []).map(({ enviado_por: enviadoPor, ...resto }) => ({
+    ...resto,
+    status: statusPublicoProcessamento(resto.status, resto.saida_status),
+    enviado_por_nome: nomes.get(enviadoPor) ?? null,
+  }));
+
+  return res.status(200).json({ processamentos: lista });
+}
+
 // Status do processamento + lista de arquivos gerados (holerites e relatórios).
 export async function consultarStatusFolha(req, res) {
   const { processamento_id: processamentoId } = req.params;
 
   let queryBusca = supabase
     .from("processamentos_folha")
-    .select("id, cliente_id, status, mes_referencia, motivo_erro, saida_status")
+    .select("id, cliente_id, status, mes_referencia, motivo_erro, saida_status, erros_planilha")
     .eq("id", processamentoId);
   queryBusca = aplicarIsolamentoCliente(queryBusca, req);
 
@@ -624,7 +811,7 @@ export async function consultarStatusFolha(req, res) {
 
   const { data: relatorios, error: erroRelatorios } = await supabase
     .from("folha_relatorios")
-    .select("id, arquivo_path")
+    .select("id, empresa, arquivo_path")
     .eq("processamento_id", processamentoId);
 
   if (erroRelatorios) {
@@ -632,17 +819,24 @@ export async function consultarStatusFolha(req, res) {
     return res.status(500).json({ erro: "Erro ao buscar arquivos do processamento" });
   }
 
-  const arquivos = montarListaArquivos(calculos || [], relatorios || []);
+  const arquivos = montarListaArquivos(calculos || [], relatorios || [], {
+    mesReferencia: processamento.mes_referencia,
+  });
   const totais = calcularTotaisProcessamento(calculos || []);
 
   return res.status(200).json({
     processamento_id: processamento.id,
-    status: processamento.status,
+    // Só "concluido" quando cálculo e arquivos terminaram (#743).
+    status: statusPublicoProcessamento(processamento.status, processamento.saida_status),
     mes_referencia: processamento.mes_referencia,
     motivo_erro: processamento.motivo_erro,
     saida_status: processamento.saida_status,
+    erros_planilha: processamento.erros_planilha ?? [],
     total_funcionarios: totais.total_funcionarios,
     total_empresas: totais.total_empresas,
+    // `arquivos` pode estar incompleto enquanto os PDFs são gerados: compare com o esperado.
+    total_arquivos_esperado: totalArquivosEsperados(calculos || []),
+    arquivos_gerados: arquivos.length,
     arquivos: arquivosParaResposta(arquivos),
   });
 }
@@ -655,7 +849,7 @@ export async function baixarArquivoFolha(req, res) {
 
   let queryBusca = supabase
     .from("processamentos_folha")
-    .select("id, cliente_id, status")
+    .select("id, cliente_id, status, mes_referencia")
     .eq("id", processamentoId);
   queryBusca = aplicarIsolamentoCliente(queryBusca, req);
 
@@ -689,7 +883,7 @@ export async function baixarArquivoFolha(req, res) {
 
   const { data: relatorios, error: erroRelatorios } = await supabase
     .from("folha_relatorios")
-    .select("id, arquivo_path")
+    .select("id, empresa, arquivo_path")
     .eq("processamento_id", processamentoId);
 
   if (erroRelatorios) {
@@ -697,7 +891,9 @@ export async function baixarArquivoFolha(req, res) {
     return res.status(500).json({ erro: "Erro ao buscar arquivo" });
   }
 
-  const arquivos = montarListaArquivos(calculos || [], relatorios || []);
+  const arquivos = montarListaArquivos(calculos || [], relatorios || [], {
+    mesReferencia: processamento.mes_referencia,
+  });
   const arquivoAlvo = resolverArquivoDownload(arquivoId, arquivos);
 
   if (!arquivoAlvo) {
@@ -730,13 +926,28 @@ export async function baixarArquivoFolha(req, res) {
   }
 }
 
-async function marcarErro(processamentoId, motivo) {
+async function marcarErro(processamentoId, motivo, errosPlanilha = null) {
   const { error } = await supabase
     .from("processamentos_folha")
-    .update({ status: "erro", motivo_erro: motivo })
+    .update({ status: "erro", motivo_erro: motivo, erros_planilha: errosPlanilha })
     .eq("id", processamentoId);
 
   if (error) {
     console.error("[folha.controller] Falha ao marcar processamento como erro:", error.message);
+  }
+}
+
+// Reflete o estado da folha (recebida ou concluída) nas apurações
+// em rascunho do cliente (DAS-3). Somente esta reconciliação interna usa a
+// identidade do sistema: o processamento e seu cliente já foram autorizados
+// com o JWT ou a licença da rota.
+async function sincronizarApuracoes(processamento) {
+  try {
+    await contextoDb.run(servicoDb, () =>
+      atualizarApuracoesAposFolha(processamento.cliente_id, processamento.mes_referencia));
+  } catch (err) {
+    // Uma falha na apuração não muda o resultado da folha nem duplica
+    // salários num retry; a aprovação confere a folha viva de novo.
+    console.error("[folha.controller] Erro ao atualizar apuração após folha:", err.message);
   }
 }
