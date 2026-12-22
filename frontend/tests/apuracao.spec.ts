@@ -1219,8 +1219,8 @@ test.describe('Apuração Fiscal — chip FS12 só com Fator R (BUG-APUR-11 / #6
       folha_status: 'pendente',
     });
 
-    await expect(resultado.getByText('Status da folha (FS12)')).toHaveCount(0);
-    await expect(resultado.getByText('Aguardando confirmação do agente')).toHaveCount(0);
+    await expect(resultado.getByText('Folha (FS12)')).toHaveCount(0);
+    await expect(resultado.getByText('Folha pendente')).toHaveCount(0);
   });
 
   test('Anexo V com Fator R mostra o chip de status da folha', async ({ page }) => {
@@ -1232,8 +1232,8 @@ test.describe('Apuração Fiscal — chip FS12 só com Fator R (BUG-APUR-11 / #6
       folha_status: 'verificado',
     });
 
-    await expect(resultado.getByText('Status da folha (FS12)')).toBeVisible();
-    await expect(resultado.getByText('Verificado (12 meses)')).toBeVisible();
+    await expect(resultado.getByText('Folha (FS12)')).toBeVisible();
+    await expect(resultado.getByText('Folha em dia')).toBeVisible();
   });
 });
 
@@ -1533,7 +1533,9 @@ test.describe('FRONT-APUR-1 — DAS provisório se identifica como provisório (
     });
 
     await expect(page.getByRole('button', { name: 'Aprovar DAS' })).toBeDisabled();
-    await expect(page.getByTestId('aviso-aprovacao-bloqueada')).toContainText('O agente não conseguiu enviar a planilha');
+    // O motivo fica no aviso do resultado, perto do valor (TELA-APUR); o rodapé só aponta para ele.
+    await expect(page.getByTestId('aviso-pendencia-folha')).toContainText('O agente não conseguiu enviar a planilha');
+    await expect(page.getByTestId('aviso-aprovacao-bloqueada')).toContainText('Aprovação bloqueada.');
     await expect(page.getByTestId('selo-das-provisorio')).toHaveCount(0);
     await expect(page.getByTestId('aviso-das-provisorio')).toHaveCount(0);
   });
@@ -1790,8 +1792,9 @@ test.describe('Apuração Fiscal — modal, perfis e ordem das notas (FRONT-APUR
   });
 
   test('BUG (FRONT-APUR-2): notas consideradas saem em ordem cronológica de emissão', async ({ page }) => {
+    // Chave de 44 dígitos com o número da nota nas posições 26 a 34 (TELA-APUR mostra "NF-e nº").
     const nota = (id: string, data: string) => ({
-      id, chave_nfe: `3526${'0'.repeat(36)}${id}`, data_emissao: data, valor_total: 1000, motivo: 'Incluída.',
+      id, chave_nfe: `3526${'0'.repeat(21)}${id.padStart(9, '0')}1${'0'.repeat(9)}`, data_emissao: data, valor_total: 1000, motivo: 'Incluída.',
     });
     await abrir(page, {
       perfil: 'admin_cliente',
@@ -1804,7 +1807,255 @@ test.describe('Apuração Fiscal — modal, perfis e ordem das notas (FRONT-APUR
       }),
     });
     await page.getByRole('button', { name: 'Calcular DAS' }).click();
-    const notas = page.locator('span.font-medium', { hasText: /^NF-e …/ });
-    await expect(notas).toHaveText(['NF-e …00000002', 'NF-e …00000003', 'NF-e …00000001']);
+    const notas = page.locator('span.font-medium', { hasText: /^NF-e nº/ });
+    await expect(notas).toHaveText(['NF-e nº 2', 'NF-e nº 3', 'NF-e nº 1']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// TELA-APUR (#776) — revisão da tela com os estados novos do backend (DAS-1 a 4)
+// e com FRONT-APUR-1 e 2 juntas. API simulada (page.route), como nos blocos
+// acima. Cada teste foi provado por mutação (ver PR).
+// ---------------------------------------------------------------------------
+test.describe('BUG (TELA-APUR) — Apuração lapidada (#776)', () => {
+  // Provisório reaberto cuja folha já chegou: o backend barra a aprovação com o
+  // motivo "calculado com outra folha", sem mês pendente (respostaPendenciasFolha).
+  const MOTIVO_RECALCULAR =
+    'Este DAS foi calculado com outra folha; use Recalcular para refazê-lo (mês sem folha conta como zero).';
+  const bloqueioSoRecalcular = { erro: 'FOLHA_PENDENTE', motivo: MOTIVO_RECALCULAR, mesesPendentes: [] };
+
+  test('BUG (TELA-APUR): funcionario com a consulta fora do ar vê o erro em português (antes a tela ficava vazia)', async ({ page }) => {
+    const errosDaPagina: string[] = [];
+    page.on('pageerror', (erro) => errosDaPagina.push(erro.message));
+    await page.addInitScript((token) => window.localStorage.setItem('token', token), tokenFrontendDeTeste('funcionario'));
+    await page.route('**/apuracoes**', (route) => route.abort('connectionrefused'));
+
+    await page.goto('/dashboard/fiscal/apuracao');
+
+    await expect(page.getByTestId('erro-apuracao')).toContainText('Não foi possível falar com o servidor');
+    expect(errosDaPagina).toEqual([]);
+  });
+
+  test('BUG (TELA-APUR): provisório reaberto com a folha já no sistema manda recalcular, não esperar a folha', async ({ page }) => {
+    await abrirApuracaoSimulada(page, { existente: apuracaoProvisoria({ bloqueio_folha: bloqueioSoRecalcular }) });
+
+    const aviso = page.getByTestId('aviso-das-provisorio');
+    await expect(aviso).toContainText('A folha do período já está no sistema.');
+    await expect(aviso).toContainText('Clique em Recalcular para calcular o valor definitivo');
+    await expect(aviso).not.toContainText('ainda não está confirmada');
+    await expect(page.getByTestId('selo-folha')).toContainText('Folha atualizada: recalcule');
+    await expect(page.locator('body')).not.toContainText('Aguardando confirmação do agente');
+  });
+
+  test('BUG (TELA-APUR): falha de envio do agente sem mês (agente antigo) não vira "só recalcular"', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoProvisoria({
+        dados_folha: { falhaUpload: true, mesesEncontrados: [], totalMesesEncontrados: 0 },
+        bloqueio_folha: { erro: 'FOLHA_PENDENTE', motivo: 'O agente não conseguiu enviar arquivos de folha.', mesesPendentes: [] },
+      }),
+    });
+
+    await expect(page.getByTestId('aviso-das-provisorio')).toContainText('ainda não está confirmada');
+    await expect(page.getByTestId('selo-folha')).toContainText('Folha pendente');
+  });
+
+  test('BUG (TELA-APUR): DAS definitivo com folha pendente explica o motivo junto do valor, não só no rodapé', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoDetalhada({
+        id: 'apuracao-definitiva-pendente',
+        anexo_original: 'V',
+        anexo_efetivo: 'V',
+        fator_r: 0.1,
+        folha12: 24000,
+        folha_status: 'pendente',
+        bloqueio_folha: { erro: 'FOLHA_PENDENTE', motivo: MOTIVO_FOLHA_EM_PROCESSAMENTO, mesesPendentes: ['2026-05', '2026-06'] },
+      }),
+    });
+
+    const resultado = page.locator('section', { hasText: 'Resultado do cálculo' }).first();
+    await expect(resultado.getByTestId('aviso-pendencia-folha')).toContainText('Meses pendentes: 05/2026, 06/2026');
+    await expect(page.getByTestId('aviso-aprovacao-bloqueada')).toContainText('Veja o que fazer no aviso do resultado.');
+    await expect(page.getByTestId('aviso-aprovacao-bloqueada')).not.toContainText('Meses pendentes');
+  });
+
+  test('BUG (TELA-APUR): DAS definitivo calculado com outra folha pede Recalcular', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoDetalhada({
+        id: 'apuracao-folha-mudou', anexo_original: 'V', anexo_efetivo: 'V', fator_r: 0.1, folha12: 24000,
+        folha_status: 'pendente', bloqueio_folha: bloqueioSoRecalcular,
+      }),
+    });
+
+    await expect(page.getByTestId('aviso-pendencia-folha')).toContainText('A folha de pagamento mudou depois deste cálculo.');
+    await expect(page.getByRole('button', { name: 'Aprovar DAS' })).toBeDisabled();
+  });
+
+  test('BUG (TELA-APUR): Recalcular recusado por folha pendente atualiza o aviso e não repete o motivo em vermelho', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoProvisoria({ bloqueio_folha: bloqueioSoRecalcular }),
+      recalcular: { status: 409, body: { erro: 'FOLHA_PENDENTE', motivo: MOTIVO_FALHA_ENVIO, mesesPendentes: ['2026-05', '2026-06'] } },
+    });
+
+    await page.getByRole('button', { name: 'Recalcular' }).click();
+
+    const erro = page.getByTestId('erro-recalcular');
+    await expect(erro).toHaveText('O DAS não foi recalculado: a folha de pagamento continua pendente. Veja o que falta no aviso abaixo.');
+    await expect(erro).toHaveClass(/bg-amber-50/);
+    await expect(page.getByTestId('aviso-das-provisorio')).toContainText('O agente não conseguiu enviar a planilha');
+    await expect(page.getByText('O agente não conseguiu enviar a planilha', { exact: false })).toHaveCount(1);
+    await expect(page.getByTestId('selo-folha')).toContainText('Folha pendente');
+  });
+
+  test('BUG (TELA-APUR): o erro do Recalcular não passa para a próxima competência', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoProvisoria({ bloqueio_folha: bloqueioSoRecalcular }),
+      recalcular: { status: 500, body: { erro: 'Erro ao recalcular apuração' } },
+    });
+    await page.getByRole('button', { name: 'Recalcular' }).click();
+    await expect(page.getByTestId('erro-recalcular')).toBeVisible();
+
+    await page.getByLabel('Mês').selectOption('7');
+    await page.getByRole('button', { name: 'Calcular DAS' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Resultado do cálculo' })).toBeVisible();
+    await expect(page.getByTestId('erro-recalcular')).toHaveCount(0);
+  });
+
+  test('BUG (TELA-APUR): DAS aprovado sem confirmação do agente não tem selo de alerta e mostra a FS12', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoDetalhada({
+        id: 'apuracao-aprovada-sem-dados', status: 'aprovado', anexo_original: 'V', anexo_efetivo: 'III',
+        fator_r: 0.29, folha12: 71328, folha_status: 'sem_dados', bloqueio_folha: null,
+        aprovado_por: 'admin@teste.com', aprovado_em: '2026-10-12T18:00:00.000Z',
+      }),
+    });
+
+    const selo = page.getByTestId('selo-folha');
+    await expect(selo).toContainText('Sem confirmação do agente');
+    await expect(selo.locator('.bg-rose-100')).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('Dados de folha incompletos');
+    await expect(page.getByTestId('folha12')).toHaveText('Folha dos 12 meses (FS12): R$ 71.328,00');
+  });
+
+  test('BUG (TELA-APUR): folha confirmada não promete "12 meses"', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoDetalhada({
+        id: 'apuracao-folha-em-dia', anexo_original: 'V', anexo_efetivo: 'III', fator_r: 0.4, folha12: 96000,
+        folha_status: 'verificado', bloqueio_folha: null,
+      }),
+    });
+
+    await expect(page.getByTestId('selo-folha')).toContainText('Folha em dia');
+    await expect(page.locator('body')).not.toContainText('Verificado (12 meses)');
+  });
+
+  test('BUG (TELA-APUR): notas com data dd/mm/aaaa, pelo número da NF-e e nunca pelo id interno', async ({ page }) => {
+    const chaveNumero123 = `3526${'0'.repeat(21)}000000123${'1'.repeat(10)}`;
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoDetalhada({
+        id: 'apuracao-notas-tela',
+        notas_fiscais: {
+          consideradas: [
+            { id: 'nfe-1', chave_nfe: chaveNumero123, data_emissao: '2026-08-10', valor_total: 20000, motivo: 'Incluída.' },
+            { id: '6f413e6a-bd61-4a0c-9daa-a1d2542b3c3b', chave_nfe: null, data_emissao: '2026-08-11', valor_total: 100, motivo: 'Incluída.' },
+          ],
+          excluidas: [{
+            id: 'nfe-3', chave_nfe: chaveNumero123, data_emissao: '2026-08-06', valor_total: 5000,
+            motivo: 'NF-e cancelada em 07/08/2026 — não compõe a receita bruta.',
+          }],
+        },
+      }),
+    });
+
+    const notas = page.locator('section', { hasText: 'Notas fiscais auditadas' });
+    await expect(notas).toContainText('NF-e nº 123');
+    await expect(notas).toContainText('10/08/2026 · Incluída.');
+    await expect(notas).toContainText('06/08/2026 · NF-e cancelada em 07/08/2026');
+    await expect(notas).toContainText('NF-e sem chave de acesso');
+    await expect(notas).not.toContainText('6f413e6a');
+    await expect(notas).not.toContainText('2026-08-10');
+    await expect(page.locator('body')).not.toContainText('NF-es');
+  });
+
+  test('BUG (TELA-APUR): histórico de recálculo não repete "Recálculo"', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoDetalhada({
+        id: 'apuracao-historico',
+        historico_edicoes: [{
+          tipo: 'recalculo', valor_anterior: 1600, valor_novo: 1618.85, motivo: 'Recálculo descartou edição manual anterior',
+          editado_em: '2026-10-12T16:06:00.000Z', editado_por: 'admin@teste.com',
+        }],
+      }),
+    });
+
+    const historico = page.locator('section', { hasText: 'Histórico de edições' });
+    await expect(historico).toContainText('Recálculo descartou edição manual anterior');
+    await expect(historico).not.toContainText('Recálculo —');
+  });
+
+  test('BUG (TELA-APUR): DAS aprovado não mostra o botão Aprovar desabilitado', async ({ page }) => {
+    await abrirApuracaoSimulada(page, {
+      existente: apuracaoDetalhada({
+        id: 'apuracao-aprovada', status: 'aprovado', aprovado_por: 'admin@teste.com', aprovado_em: '2026-10-12T18:00:00.000Z',
+      }),
+    });
+
+    await expect(page.getByText('Aprovado por admin@teste.com')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Aprovar DAS' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Excluir rascunho' })).toHaveCount(0);
+  });
+
+  test('BUG (TELA-APUR): falha ao listar clientes tem "Tentar de novo" e não pede para selecionar um cliente', async ({ page }) => {
+    let tentativas = 0;
+    await page.addInitScript((token) => window.localStorage.setItem('token', token), tokenFrontendDeTeste('admin_efficience'));
+    await page.route('**/clientes', (route) => {
+      tentativas += 1;
+      return tentativas === 1
+        ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ erro: 'Erro ao listar clientes' }) })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ id: 'cliente-b', nome: 'Cliente B' }]) });
+    });
+
+    await page.goto('/dashboard/fiscal/apuracao');
+
+    const erro = page.getByTestId('erro-clientes');
+    await expect(erro).toHaveText(/Não foi possível carregar a lista de clientes\./);
+    await expect(erro).not.toContainText('Erro ao listar clientes');
+    await expect(page.getByText('Selecione um cliente para calcular o DAS.')).toHaveCount(0);
+
+    await erro.getByRole('button', { name: 'Tentar de novo' }).click();
+
+    await expect(erro).toHaveCount(0);
+    await expect(page.locator('main select').first()).toBeEnabled();
+    await expect(page.locator('main select').first().locator('option', { hasText: 'Cliente B' })).toHaveCount(1);
+  });
+
+  test('BUG (TELA-APUR): enquanto calcula, o corpo da tela diz o que está acontecendo', async ({ page }) => {
+    let liberar: () => void = () => {};
+    const segurar = new Promise<void>((resolve) => { liberar = resolve; });
+    await page.addInitScript((token) => window.localStorage.setItem('token', token), tokenFrontendDeTeste());
+    await page.route('**/apuracoes**', async (route) => {
+      await segurar;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    });
+
+    await page.goto('/dashboard/fiscal/apuracao');
+    await page.getByLabel('Mês').selectOption('8');
+    await page.getByLabel('Ano').selectOption('2026');
+    await page.getByRole('button', { name: 'Calcular DAS' }).click();
+
+    await expect(page.getByTestId('carregando-apuracao')).toHaveText('Calculando o DAS de Agosto/2026...');
+    liberar();
+  });
+
+  test('BUG (TELA-APUR): em 375 px os números do resultado ficam em duas colunas', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await abrirApuracaoSimulada(page, { existente: apuracaoDetalhada({ id: 'apuracao-375' }) });
+
+    const resultado = page.locator('section', { hasText: 'Resultado do cálculo' }).first();
+    const regime = await resultado.getByText('Regime', { exact: true }).boundingBox();
+    const anexo = await resultado.getByText('Anexo efetivo', { exact: true }).boundingBox();
+    expect(regime && anexo && Math.abs(regime.y - anexo.y)).toBeLessThan(2);
+    const estouro = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(estouro).toBeLessThanOrEqual(0);
   });
 });
