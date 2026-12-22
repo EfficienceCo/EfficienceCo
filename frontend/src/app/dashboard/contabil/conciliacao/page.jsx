@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../../../context/AuthContext';
 import { FecharIcon } from '../../../../components/icons/AutomacaoIcons';
+import ErroComRetentativa from '../../../../components/ui/ErroComRetentativa';
 import TextoExpansivel from '../../../../components/ui/TextoExpansivel';
 import useModalAcessivel from '../../../../hooks/useModalAcessivel';
 import { finalDaConta, nomeDoBanco, rotuloBancoConta } from '../../../../utils/bancoConta';
@@ -369,25 +370,6 @@ function SessaoCard({ sessao, clienteId }) {
         </Link>
       </div>
     </article>
-  );
-}
-
-// Erro ao carregar dados do período: sem "Tentar de novo" a única saída era
-// recarregar a página (e, com a lista de clientes, o seletor ficava travado).
-function ErroComRetentativa({ mensagem, onTentarDeNovo, className = 'm-5' }) {
-  return (
-    <div
-      className={`${className} flex flex-col gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:flex-row sm:items-center sm:justify-between`}
-    >
-      <p>{mensagem}</p>
-      <button
-        type="button"
-        onClick={onTentarDeNovo}
-        className="shrink-0 self-start rounded-md border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 transition hover:bg-rose-100 sm:self-auto"
-      >
-        Tentar de novo
-      </button>
-    </div>
   );
 }
 

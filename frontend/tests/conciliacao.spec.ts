@@ -765,7 +765,8 @@ test.describe('BUG (FRONT-CONC-3) Conciliação: modal "Concluir" acessível pel
     const dialog = page.getByRole('dialog', { name: 'Concluir conciliação' });
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveAttribute('aria-modal', 'true');
-    await expect(dialog).toHaveAccessibleDescription(/Deseja realmente concluir esta conciliação\?/);
+    // Texto do resumo da TELA-CONC-REV (#775), que substituiu "Deseja realmente concluir...?".
+    await expect(dialog).toHaveAccessibleDescription(/Depois de concluir, as decisões não podem ser alteradas\./);
     expect(await focoDentroDoDialogo(page)).toBe(true);
 
     await page.keyboard.press('Escape');
@@ -825,7 +826,7 @@ test.describe('BUG (FRONT-CONC-3) Conciliação: modal "Concluir" acessível pel
 
     liberarConclusao();
     await expect(dialog).not.toBeVisible();
-    await expect(page.getByRole('button', { name: 'Download Relatório' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Baixar relatório (PDF)' })).toBeFocused();
   });
 
   test('breadcrumb da revisão mostra o nome do banco e o final da conta, não o código', async ({ page }) => {
@@ -881,25 +882,25 @@ test.describe('BUG (FRONT-CONC-3) Conciliação: modal "Concluir" acessível pel
 
 // TELA-CONC (#774). Criados já ligados, como os blocos da FRONT-CONC-1, 2 e 3: o
 // test.fixme do TEST-FRONT-3 (#782) não existe. Login real, API simulada.
+// Mesmo padrão de clientes-regime.spec.ts: o perfil sai do payload do token, e
+// a API é simulada, então a assinatura não é conferida. Usado pela TELA-CONC e pela TELA-CONC-REV.
+function tokenAdminEfficience() {
+  const payload = Buffer.from(JSON.stringify({
+    sub: 'admin-playwright',
+    id: 'admin-playwright',
+    email: 'admin@teste.local',
+    perfil: 'admin_efficience',
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  })).toString('base64url');
+  return `e30.${payload}.assinatura`;
+}
+
 test.describe('BUG (TELA-CONC) Conciliação: tela principal sem inglês, sem contradição e com saída para erro (#774)', () => {
   type Page = import('@playwright/test').Page;
 
   const SEM_CONEXAO = 'Não foi possível falar com o servidor. Verifique sua conexão e tente novamente.';
   const secaoLancamentos = (page: Page) =>
     page.locator('section', { has: page.getByRole('heading', { name: 'Lançamentos Internos' }) });
-
-  // Mesmo padrão de clientes-regime.spec.ts: o perfil sai do payload do token, e
-  // a API é simulada, então a assinatura não é conferida.
-  function tokenAdminEfficience() {
-    const payload = Buffer.from(JSON.stringify({
-      sub: 'admin-playwright',
-      id: 'admin-playwright',
-      email: 'admin@teste.local',
-      perfil: 'admin_efficience',
-      exp: Math.floor(Date.now() / 1000) + 3600,
-    })).toString('base64url');
-    return `e30.${payload}.assinatura`;
-  }
 
   test.beforeEach(async ({ page }) => {
     await login(page);
@@ -1117,5 +1118,326 @@ test.describe('BUG (TELA-CONC) Conciliação: tela principal sem inglês, sem co
     await expect(page.locator('main')).not.toContainText('Erro ao listar clientes');
     await seletorCliente.selectOption({ label: 'Padaria Aurora' });
     await expect(secaoExtrato(page)).toContainText('10 transações importadas');
+  });
+});
+
+// TELA-CONC-REV (#775): a revisão (/dashboard/conciliacao/[id]) depois do 409 de confirmar/rejeitar em
+// paralelo (PR #711), com texto longo, sem inglês e com o resumo no modal "Concluir". Criados já ligados,
+// como os blocos anteriores: o TEST-FRONT-3 (#782) não tem estes casos. Login real, API simulada.
+test.describe('BUG (TELA-CONC-REV) Conciliação: revisão trata 409, texto longo e conclui sabendo o que fica de fora (#775)', () => {
+  type Page = import('@playwright/test').Page;
+  type Resposta = { status: number; body: unknown };
+
+  const SEM_CONEXAO = 'Não foi possível falar com o servidor. Verifique sua conexão e tente novamente.';
+  const PAR_JA_DECIDIDO = 'Este par já foi decidido em outra aba ou por outra pessoa. A revisão foi atualizada com a decisão registrada.';
+  const JA_CONCLUIDA = 'Esta conciliação foi concluída em outra aba ou por outra pessoa. A revisão foi atualizada.';
+  const LONGO = (letra: string) => letra.repeat(300);
+
+  const tx = (id: string, data: string, descricao: string, valor: number) => ({ id, data_lancamento: data, descricao, valor });
+  const lanc = (id: string, data: string, descricao: string, valor: number) => ({ id, data_lancamento: data, descricao, valor: Math.abs(valor) });
+  const provavel = (id: string, descricao: string, valor: number, dia: number) => ({
+    id,
+    confianca: 'provavel',
+    confirmado_em: null as string | null,
+    transacao: tx(`t-${id}`, `2024-06-${String(dia).padStart(2, '0')}`, `BANCO ${descricao}`, valor),
+    lancamento: lanc(`l-${id}`, `2024-06-${String(dia - 2).padStart(2, '0')}`, `Lançamento ${descricao}`, valor),
+  });
+
+  type Opcoes = { status?: string; provaveis?: number; textoLongo?: boolean; semPar?: boolean };
+  function detalhe({ status = 'em_andamento', provaveis = 2, textoLongo = false, semPar = true }: Opcoes = {}) {
+    const texto = (normal: string, letra: string) => (textoLongo ? LONGO(letra) : normal);
+    return {
+      id: CONCILIACAO_ID,
+      status,
+      mes: 6,
+      ano: 2024,
+      extrato: bradesco,
+      total_transacoes: 6,
+      pares: {
+        automatico: [
+          { id: 'a1', confianca: 'automatico', transacao: tx('t1', '2024-06-05', texto('PAGTO FORNECEDOR', 'A'), -1000), lancamento: lanc('l1', '2024-06-05', texto('Pagamento fornecedor', 'B'), -1000) },
+          { id: 'a2', confianca: 'automatico', transacao: tx('t2', '2024-06-10', 'TED RECEBIDA', 2450.5), lancamento: lanc('l2', '2024-06-10', 'Recebimento cliente', 2450.5) },
+        ],
+        provavel: [
+          { ...provavel('p1', textoLongo ? LONGO('C') : 'PIX JOSE', 890.15, 18) },
+          provavel('p2', 'CONTA DE LUZ', -42.9, 17),
+        ].slice(0, provaveis),
+        sem_par: semPar
+          ? [
+              { id: 's1', confianca: 'sem_par', transacao: tx('t6', '2024-06-05', texto('SAQUE CAIXA', 'E'), -300), lancamento: null },
+              { id: 's2', confianca: 'sem_par', transacao: tx('t7', '2024-06-28', 'RENDIMENTO', 33.33), lancamento: null },
+              { id: 's3', confianca: 'sem_par', transacao: null, lancamento: lanc('l6', '2024-06-15', texto('Material de escritório', 'F'), -75) },
+            ]
+          : [],
+      },
+    };
+  }
+
+  type Estado = {
+    detalhe: ReturnType<typeof detalhe>;
+    carregar?: (() => Resposta | 'abortar') | null;
+    acaoPar?: (acao: string, parId: string) => Promise<Resposta> | Resposta;
+    concluir?: () => Resposta;
+    relatorio?: () => Resposta | 'abortar';
+    requisicoesDetalhe: string[];
+  };
+
+  async function simularRevisaoCompleta(page: Page, estado: Estado) {
+    await page.route(
+      (url) => new RegExp(`/conciliacoes/${CONCILIACAO_ID}$`).test(url.pathname),
+      async (route) => {
+        estado.requisicoesDetalhe.push(route.request().url());
+        const resposta = estado.carregar?.();
+        if (resposta === 'abortar') {
+          await route.abort('connectionrefused');
+          return;
+        }
+        const { status, body } = resposta ?? { status: 200, body: estado.detalhe };
+        await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      },
+    );
+    await page.route(
+      (url) => /\/pares\/[^/]+\/(confirmar|rejeitar)$/.test(url.pathname),
+      async (route) => {
+        const partes = new URL(route.request().url()).pathname.split('/');
+        const acao = partes.pop() as string;
+        const parId = partes.pop() as string;
+        const { status, body } = await (estado.acaoPar?.(acao, parId) ?? { status: 200, body: { id: parId } });
+        await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      },
+    );
+    await page.route(
+      (url) => /\/conciliacoes\/[^/]+\/concluir$/.test(url.pathname),
+      async (route) => {
+        const { status, body } = estado.concluir?.() ?? { status: 200, body: { status: 'concluida' } };
+        await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      },
+    );
+    await page.route(
+      (url) => /\/conciliacoes\/[^/]+\/relatorio$/.test(url.pathname),
+      async (route) => {
+        const resposta = estado.relatorio?.() ?? { status: 500, body: { erro: 'Erro ao gerar relatório da conciliação' } };
+        if (resposta === 'abortar') {
+          await route.abort('connectionrefused');
+          return;
+        }
+        await route.fulfill({ status: resposta.status, contentType: 'application/json', body: JSON.stringify(resposta.body) });
+      },
+    );
+  }
+
+  const novoEstado = (opcoes: Opcoes = {}): Estado => ({ detalhe: detalhe(opcoes), requisicoesDetalhe: [] });
+  const secao = (page: Page, titulo: string) =>
+    page.locator('main section', { has: page.getByRole('heading', { name: titulo, exact: true }) });
+  // Em 1440 px a tabela é a visível; os cards (lg:hidden) ficam fora da árvore de acessibilidade.
+  const linhaDoPar = (page: Page, texto: string) => secao(page, 'Provável').getByRole('row', { name: new RegExp(texto) });
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await login(page);
+  });
+
+  test('409 ao confirmar (par decidido em outra aba): explica, atualiza a revisão e não deixa o par com botões', async ({ page }) => {
+    const estado = novoEstado();
+    estado.acaoPar = () => {
+      // A outra aba confirmou primeiro: no banco o par já está confirmado.
+      const p1 = { ...estado.detalhe.pares.provavel[0], confirmado_em: '2026-12-21T10:00:00Z' };
+      estado.detalhe = { ...estado.detalhe, pares: { ...estado.detalhe.pares, provavel: [p1, estado.detalhe.pares.provavel[1]] } };
+      return { status: 409, body: { erro: 'Par não está disponível para confirmação' } };
+    };
+    await simularRevisaoCompleta(page, estado);
+    await abrirRevisao(page);
+
+    await linhaDoPar(page, 'PIX JOSE').getByRole('button', { name: 'Confirmar' }).click();
+
+    await expect(secao(page, 'Provável').getByRole('status')).toHaveText(PAR_JA_DECIDIDO);
+    await expect(linhaDoPar(page, 'PIX JOSE')).toHaveCount(0);
+    await expect(secao(page, 'Provável')).toContainText('1 sem decisão');
+    await expect(page.getByText('3 de 6 transações conciliadas')).toBeVisible();
+    await expect(page.locator('main')).not.toContainText('Par não está disponível');
+  });
+
+  test('409 ao rejeitar: a revisão mostra o par onde ele está agora (sem par) e a mensagem clara', async ({ page }) => {
+    const estado = novoEstado();
+    estado.acaoPar = () => {
+      // A outra aba rejeitou: o par virou dois itens sem par.
+      const [p1, p2] = estado.detalhe.pares.provavel;
+      estado.detalhe = {
+        ...estado.detalhe,
+        pares: {
+          ...estado.detalhe.pares,
+          provavel: [p2],
+          sem_par: [
+            ...estado.detalhe.pares.sem_par,
+            { id: 'p1', confianca: 'sem_par', transacao: p1.transacao, lancamento: null },
+            { id: 'p1-l', confianca: 'sem_par', transacao: null, lancamento: p1.lancamento },
+          ],
+        },
+      };
+      return { status: 409, body: { erro: 'Par não está disponível para rejeição' } };
+    };
+    await simularRevisaoCompleta(page, estado);
+    await abrirRevisao(page);
+
+    await linhaDoPar(page, 'PIX JOSE').getByRole('button', { name: 'Rejeitar' }).click();
+
+    await expect(secao(page, 'Provável').getByRole('status')).toHaveText(PAR_JA_DECIDIDO);
+    await expect(linhaDoPar(page, 'PIX JOSE')).toHaveCount(0);
+    await expect(secao(page, 'Sem par').getByRole('row', { name: /BANCO PIX JOSE/ })).toBeVisible();
+    await expect(secao(page, 'Sem par').getByRole('row', { name: /Lançamento PIX JOSE/ })).toBeVisible();
+    await expect(page.locator('main')).not.toContainText('Par não está disponível');
+  });
+
+  test('dois pares em ação ao mesmo tempo: terminar o primeiro não reativa os botões do segundo', async ({ page }) => {
+    const estado = novoEstado();
+    const liberar: Record<string, () => void> = {};
+    estado.acaoPar = (_acao, parId) =>
+      new Promise<Resposta>((resolve) => {
+        liberar[parId] = () => resolve({ status: 200, body: { id: parId } });
+      });
+    await simularRevisaoCompleta(page, estado);
+    await abrirRevisao(page);
+
+    await linhaDoPar(page, 'PIX JOSE').getByRole('button', { name: 'Confirmar' }).click();
+    await linhaDoPar(page, 'CONTA DE LUZ').getByRole('button', { name: 'Confirmar' }).click();
+    await expect.poll(() => Object.keys(liberar).length).toBe(2);
+    // O primeiro par segue em ação enquanto o segundo começa.
+    await expect(linhaDoPar(page, 'PIX JOSE').getByRole('button').first()).toBeDisabled();
+
+    liberar.p1();
+    await expect(linhaDoPar(page, 'PIX JOSE')).toHaveCount(0);
+    await expect(linhaDoPar(page, 'CONTA DE LUZ').getByRole('button').first()).toBeDisabled();
+    await expect(linhaDoPar(page, 'CONTA DE LUZ').getByRole('button').last()).toBeDisabled();
+
+    liberar.p2();
+    await expect(secao(page, 'Provável')).toContainText('Nenhum par provável pendente de decisão.');
+  });
+
+  test('concluir quando outra aba já concluiu: o modal fecha, a tela mostra Concluída e o foco vai para o relatório', async ({ page }) => {
+    const estado = novoEstado({ provaveis: 0 });
+    estado.concluir = () => {
+      estado.detalhe = { ...estado.detalhe, status: 'concluida' };
+      return { status: 409, body: { erro: 'Conciliação já foi concluída' } };
+    };
+    await simularRevisaoCompleta(page, estado);
+    await abrirRevisao(page);
+
+    await page.getByRole('button', { name: 'Concluir conciliação' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Concluir conciliação' });
+    await dialog.getByRole('button', { name: 'Concluir conciliação' }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: JA_CONCLUIDA })).toBeVisible();
+    await expect(page.getByText('Concluída', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Baixar relatório (PDF)' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Concluir conciliação' })).toHaveCount(0);
+  });
+
+  test('backend fora do ar: mensagem em português e "Tentar de novo" carrega a revisão', async ({ page }) => {
+    const estado = novoEstado();
+    let foraDoAr = true;
+    estado.carregar = () => (foraDoAr ? 'abortar' : null);
+    await simularRevisaoCompleta(page, estado);
+    await page.goto(`/dashboard/conciliacao/${CONCILIACAO_ID}`);
+
+    await expect(page.locator('main')).toContainText(SEM_CONEXAO);
+    await expect(page.locator('main')).not.toContainText('Network Error');
+
+    foraDoAr = false;
+    await page.getByRole('button', { name: 'Tentar de novo' }).click();
+    await expect(page.getByText('2 de 6 transações conciliadas')).toBeVisible();
+    await expect(page.locator('main')).not.toContainText(SEM_CONEXAO);
+  });
+
+  test('admin_efficience sem cliente na URL: explica como abrir, sem chamar a API nem mostrar "cliente_id"', async ({ page }) => {
+    const estado = novoEstado();
+    estado.carregar = () => ({ status: 400, body: { erro: 'cliente_id é obrigatório' } });
+    await simularRevisaoCompleta(page, estado);
+    await page.addInitScript((token) => window.localStorage.setItem('token', token), tokenAdminEfficience());
+    await page.goto(`/dashboard/conciliacao/${CONCILIACAO_ID}`);
+
+    await expect(page.locator('main')).toContainText('escolha o cliente na tela de Conciliação');
+    await expect(page.getByRole('link', { name: 'Ir para Conciliação Bancária' })).toBeVisible();
+    await expect(page.locator('main')).not.toContainText('cliente_id');
+    expect(estado.requisicoesDetalhe).toEqual([]);
+  });
+
+  for (const largura of [375, 768, 1440]) {
+    test(`texto longo sem espaços em ${largura} px não alarga a página nem tira Valor e ações da tela`, async ({ page }) => {
+      await page.setViewportSize({ width: largura, height: 900 });
+      await simularRevisaoCompleta(page, novoEstado({ textoLongo: true }));
+      await abrirRevisao(page);
+      await page.getByRole('button', { name: 'Ver pares' }).click();
+
+      const larguraPagina = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(larguraPagina).toBeLessThanOrEqual(largura);
+      // Nenhuma tabela ou card visível passa da largura do seu cartão.
+      const estouros = await page.evaluate(() =>
+        Array.from(document.querySelectorAll<HTMLElement>('main section table, main section article'))
+          .filter((el) => el.offsetParent !== null)
+          .filter((el) => {
+            const cartao = el.closest('section') as HTMLElement;
+            return el.getBoundingClientRect().right > cartao.getBoundingClientRect().right + 1;
+          }).length,
+      );
+      expect(estouros).toBe(0);
+      await expect(page.getByRole('button', { name: 'Ver mais' }).first()).toBeVisible();
+      const confirmar = await page.getByRole('button', { name: 'Confirmar' }).first().boundingBox();
+      expect((confirmar?.x ?? 0) + (confirmar?.width ?? 0)).toBeLessThanOrEqual(largura);
+    });
+  }
+
+  test('"Concluir" desabilitado mostra o motivo na tela, ligado ao botão', async ({ page }) => {
+    await simularRevisaoCompleta(page, novoEstado());
+    await abrirRevisao(page);
+
+    const botao = page.getByRole('button', { name: 'Concluir conciliação' });
+    await expect(botao).toBeDisabled();
+    const motivo = page.getByText('Para concluir, confirme ou rejeite os 2 pares prováveis abaixo.');
+    await expect(motivo).toBeVisible();
+    await expect(botao).toHaveAttribute('aria-describedby', (await motivo.getAttribute('id')) as string);
+  });
+
+  test('modal "Concluir" resume o que fica conciliado e o que fica sem par antes do passo sem volta', async ({ page }) => {
+    const estado = novoEstado({ provaveis: 0 });
+    await simularRevisaoCompleta(page, estado);
+    await abrirRevisao(page);
+
+    await page.getByRole('button', { name: 'Concluir conciliação' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Concluir conciliação' });
+    await expect(dialog).toContainText('2 de 6 transações conciliadas (33%).');
+    await expect(dialog).toContainText('Ficam sem par: 2 transações do extrato e 1 lançamento.');
+    await expect(dialog).toContainText('Depois de concluir, as decisões não podem ser alteradas.');
+    await expect(dialog).toContainText('O lançamento sem par continua como não conciliado na tela de Conciliação.');
+    await dialog.getByRole('button', { name: 'Cancelar' }).click();
+
+    estado.detalhe = detalhe({ provaveis: 0, semPar: false });
+    await abrirRevisao(page);
+    await page.getByRole('button', { name: 'Concluir conciliação' }).click();
+    await expect(dialog).toContainText('Nenhum item fica sem par.');
+    await expect(dialog).not.toContainText('sem par aparecem no relatório');
+  });
+
+  test('nada em inglês nem código interno: "Ver pares", status desconhecido e erro de rede no relatório', async ({ page }) => {
+    const estado = novoEstado();
+    await simularRevisaoCompleta(page, estado);
+    await abrirRevisao(page);
+
+    await expect(page.getByRole('button', { name: 'Ver pares' })).toBeVisible();
+    await expect(secao(page, 'Automático')).toContainText('2 pares conciliados');
+    await expect(secao(page, 'Provável')).toContainText('Confirmar e rejeitar não podem ser desfeitos.');
+    await expect(page.locator('main')).not.toContainText(/match/i);
+
+    estado.detalhe = { ...detalhe({ provaveis: 0 }), status: 'cancelada' };
+    await abrirRevisao(page);
+    await expect(page.getByText('Situação não reconhecida')).toBeVisible();
+    await expect(page.locator('main')).not.toContainText('cancelada');
+
+    estado.detalhe = detalhe({ provaveis: 0, status: 'concluida' });
+    estado.relatorio = () => 'abortar';
+    await abrirRevisao(page);
+    await page.getByRole('button', { name: 'Baixar relatório (PDF)' }).click();
+    await expect(page.locator('main').getByRole('alert')).toHaveText(SEM_CONEXAO);
+    await expect(page.locator('main')).not.toContainText('Network Error');
   });
 });
