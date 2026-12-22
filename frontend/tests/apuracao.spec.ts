@@ -65,12 +65,12 @@ async function abrirCompetenciaEmRascunho(page: Page, tentativas = 12) {
   );
 }
 
-function tokenFrontendDeTeste() {
+function tokenFrontendDeTeste(perfil = 'admin_cliente') {
   const payload = Buffer.from(JSON.stringify({
     sub: 'usuario-playwright',
     id: 'usuario-playwright',
     email: 'contador@teste.local',
-    perfil: 'admin_cliente',
+    perfil,
     cliente_id: 'cliente-teste',
     exp: Math.floor(Date.now() / 1000) + 3600,
   })).toString('base64url');
@@ -995,7 +995,8 @@ test.describe('Apuração Fiscal — aviso de responsabilidade na aprovação (B
     const resumo = page.getByTestId('resumo-conferencia');
     await expect(resumo).toContainText('R$ 250.000,00');
     await expect(resumo).toContainText('Anexo I');
-    await expect(resumo).toContainText('4,92%');
+    await expect(resumo).toContainText('R$ 20.000,00');
+    await expect(resumo).toContainText('4,924%');
     await expect(resumo).toContainText('R$ 984,80');
 
     await expect(confirmar).toBeDisabled();
@@ -1648,5 +1649,162 @@ test.describe('FRONT-APUR-1 — aviso de início de atividade só com a data nul
 
     await expect(page.getByRole('heading', { name: 'Composição da RBT12' })).toBeVisible();
     await expect(page.getByTestId('aviso-sem-data-inicio')).toHaveCount(0);
+  });
+});
+
+test.describe('Apuração Fiscal — modal, perfis e ordem das notas (FRONT-APUR-2 / #769)', () => {
+  type Chamada = { metodo: string; caminho: string };
+
+  async function abrir(
+    page: Page,
+    { perfil, apuracao, existe = true }: { perfil: string; apuracao: Record<string, unknown>; existe?: boolean },
+  ) {
+    const chamadas: Chamada[] = [];
+    await page.addInitScript((token) => window.localStorage.setItem('token', token), tokenFrontendDeTeste(perfil));
+    await page.route('**/apuracoes**', async (route) => {
+      const requisicao = route.request();
+      const url = new URL(requisicao.url());
+      chamadas.push({ metodo: requisicao.method(), caminho: url.pathname });
+
+      if (url.pathname === '/apuracoes' && requisicao.method() === 'GET') {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(
+          existe ? [{ id: apuracao.id, regime: 'simples_nacional' }] : [],
+        ) });
+        return;
+      }
+
+      if (url.pathname === `/apuracoes/${apuracao.id}` && requisicao.method() === 'GET') {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(apuracao) });
+        return;
+      }
+
+      // Qualquer mutação inesperada falha o teste em vez de chegar à API real.
+      await route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ erro: 'Acesso negado: perfil sem permissão' }) });
+    });
+
+    await page.goto('/dashboard/fiscal/apuracao');
+    await page.getByLabel('Mês').selectOption('7');
+    await page.getByLabel('Ano').selectOption('2026');
+    return chamadas;
+  }
+
+  const clienteB = () => apuracaoDetalhada({
+    id: 'apuracao-cliente-b',
+    cliente_nome: 'Cliente B',
+    periodo_mes: 7,
+    receita_mes: 25000,
+    aliquota_efetiva: 0.050328,
+    valor_calculado: 1258.21,
+  });
+
+  test('BUG (FRONT-APUR-2): o modal de aprovação mostra a mesma alíquota da tela e a conta do DAS', async ({ page }) => {
+    await abrir(page, { perfil: 'admin_cliente', apuracao: clienteB() });
+    await page.getByRole('button', { name: 'Calcular DAS' }).click();
+    const resultado = page.locator('section', { hasText: 'Resultado do cálculo' }).first();
+    await expect(resultado.getByText('Alíquota efetiva', { exact: true }).locator('..')).toContainText('5,0328%');
+
+    await page.getByRole('button', { name: 'Aprovar DAS' }).click();
+    const resumo = page.getByTestId('resumo-conferencia');
+    await expect(resumo.getByText('Alíquota efetiva', { exact: true }).locator('..')).toContainText('5,0328%');
+    await expect(resumo.getByText('Receita do mês', { exact: true }).locator('..')).toContainText('R$ 25.000,00');
+    await expect(resumo.getByText('Valor do DAS', { exact: true }).locator('..')).toContainText('R$ 1.258,21');
+  });
+
+  test('BUG (FRONT-APUR-2): funcionario só consulta — abre a apuração existente sem nenhuma ação', async ({ page }) => {
+    const chamadas = await abrir(page, { perfil: 'funcionario', apuracao: clienteB() });
+
+    await expect(page.getByRole('heading', { name: 'Resultado do cálculo' })).toBeVisible();
+    await expect(page.getByTestId('aviso-somente-consulta')).toBeVisible();
+    for (const nome of ['Calcular DAS', 'Recalcular', 'Excluir rascunho', 'Aprovar DAS']) {
+      await expect(page.getByRole('button', { name: nome })).toHaveCount(0);
+    }
+    await expect(page.getByRole('heading', { name: 'Editar valor' })).toHaveCount(0);
+    expect(chamadas.filter((c) => c.metodo !== 'GET')).toEqual([]);
+  });
+
+  test('funcionario sem apuração na competência vê o aviso e nada é criado', async ({ page }) => {
+    const chamadas = await abrir(page, { perfil: 'funcionario', apuracao: clienteB(), existe: false });
+
+    await expect(page.getByTestId('consulta-sem-apuracao')).toContainText('Nenhuma apuração calculada para Julho/2026');
+    await expect(page.getByRole('button', { name: 'Calcular DAS' })).toHaveCount(0);
+    expect(chamadas.filter((c) => c.metodo !== 'GET')).toEqual([]);
+  });
+
+  test('admin_cliente continua vendo todas as ações que a API permite', async ({ page }) => {
+    await abrir(page, { perfil: 'admin_cliente', apuracao: clienteB() });
+    await page.getByRole('button', { name: 'Calcular DAS' }).click();
+    await expect(page.getByRole('heading', { name: 'Resultado do cálculo' })).toBeVisible();
+    for (const nome of ['Recalcular', 'Excluir rascunho', 'Aprovar DAS']) {
+      await expect(page.getByRole('button', { name: nome })).toBeVisible();
+    }
+    await expect(page.getByRole('heading', { name: 'Editar valor' })).toBeVisible();
+    await expect(page.getByTestId('aviso-somente-consulta')).toHaveCount(0);
+  });
+
+  test('BUG (FRONT-APUR-2): subtítulo da composição acompanha o modo proporcional', async ({ page }) => {
+    await abrir(page, {
+      perfil: 'admin_cliente',
+      apuracao: apuracaoDetalhada({
+        id: 'apuracao-prop',
+        rbt12_metodo: 'proporcional_inicio_atividade',
+        meses_atividade: 3,
+        rbt12_mensal: [
+          { referencia: '2026-04', mes: 4, ano: 2026, receita_nfes: 10000, receita_historico: 0, total: 10000 },
+          { referencia: '2026-05', mes: 5, ano: 2026, receita_nfes: 10000, receita_historico: 0, total: 10000 },
+          { referencia: '2026-06', mes: 6, ano: 2026, receita_nfes: 10000, receita_historico: 0, total: 10000 },
+        ],
+      }),
+    });
+    await page.getByRole('button', { name: 'Calcular DAS' }).click();
+    const composicao = page.locator('section', { hasText: 'Composição da RBT12' }).first();
+    await expect(composicao).toContainText('Receitas dos 3 meses de atividade');
+    await expect(composicao).not.toContainText('12 meses anteriores');
+  });
+
+  test('375 px: funcionario e o modal de aprovação não estouram a largura', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const semRolagemHorizontal = () => page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    );
+
+    await abrir(page, { perfil: 'funcionario', apuracao: clienteB() });
+    await expect(page.getByRole('heading', { name: 'Resultado do cálculo' })).toBeVisible();
+    await expect(page.getByTestId('aviso-somente-consulta')).toBeVisible();
+    expect(await semRolagemHorizontal()).toBe(true);
+
+    // Mesma largura com admin_cliente: modal de aprovação inteiro dentro da tela.
+    const adminPage = await page.context().newPage();
+    await adminPage.setViewportSize({ width: 375, height: 812 });
+    await abrir(adminPage, { perfil: 'admin_cliente', apuracao: clienteB() });
+    await adminPage.getByRole('button', { name: 'Calcular DAS' }).click();
+    await adminPage.getByRole('button', { name: 'Aprovar DAS' }).click();
+    const resumo = adminPage.getByTestId('resumo-conferencia');
+    await expect(resumo).toBeVisible();
+    const caixa = await resumo.boundingBox();
+    expect(caixa!.x).toBeGreaterThanOrEqual(0);
+    expect(caixa!.x + caixa!.width).toBeLessThanOrEqual(375);
+    expect(await adminPage.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    )).toBe(true);
+    await adminPage.screenshot({ path: 'test-results/apur2-375-modal.png' });
+  });
+
+  test('BUG (FRONT-APUR-2): notas consideradas saem em ordem cronológica de emissão', async ({ page }) => {
+    const nota = (id: string, data: string) => ({
+      id, chave_nfe: `3526${'0'.repeat(36)}${id}`, data_emissao: data, valor_total: 1000, motivo: 'Incluída.',
+    });
+    await abrir(page, {
+      perfil: 'admin_cliente',
+      apuracao: apuracaoDetalhada({
+        id: 'apuracao-notas',
+        notas_fiscais: {
+          consideradas: [nota('0001', '2026-01-15'), nota('0002', '2025-09-10'), nota('0003', '2025-12-01')],
+          excluidas: [],
+        },
+      }),
+    });
+    await page.getByRole('button', { name: 'Calcular DAS' }).click();
+    const notas = page.locator('span.font-medium', { hasText: /^NF-e …/ });
+    await expect(notas).toHaveText(['NF-e …00000002', 'NF-e …00000003', 'NF-e …00000001']);
   });
 });

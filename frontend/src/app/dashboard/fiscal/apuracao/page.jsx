@@ -21,6 +21,10 @@ import {
 } from './mensagens-apuracao';
 
 const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
+// Perfis que a API deixa calcular, editar, recalcular, aprovar e excluir
+// (backend/src/routes/apuracoes.routes.js, `admins`). Os demais só consultam:
+// o `funcionario` recebe 403 em qualquer mutação (FRONT-APUR-2 / PRB-AP-46).
+const PERFIS_QUE_EXECUTAM = [PERFIL_ADMIN_EFFICIENCE, 'admin_cliente'];
 const REGIME_SIMPLES_NACIONAL = 'simples_nacional';
 // Piso da CHECK constraint de periodo_ano (database/migrations/70.sql) e da
 // validação do POST /apuracoes. Abrir o seletor até o piso do banco (#500):
@@ -182,6 +186,22 @@ function identificarNota(nota) {
   return nota?.id ? `NF-e ${nota.id}` : 'NF-e sem chave';
 }
 
+async function buscarApuracaoExistente({ clienteId, mes, ano }) {
+  const lista = normalizarApuracoes(await listarApuracoes({ clienteId, mes, ano }));
+  const existente = lista.find((item) => item.regime === REGIME_SIMPLES_NACIONAL);
+  return existente?.id ? buscarApuracao(existente.id) : null;
+}
+
+// Notas na ordem cronológica de emissão (mais antiga primeiro); sem data, mantém a ordem da API.
+function ordenarPorEmissao(notas) {
+  return [...notas].sort((a, b) => {
+    const dataA = String(a?.data_emissao || '');
+    const dataB = String(b?.data_emissao || '');
+    if (!dataA || !dataB) return 0;
+    return dataA.localeCompare(dataB);
+  });
+}
+
 function Spinner() {
   return (
     <span
@@ -263,10 +283,12 @@ export default function ApuracoesPage() {
   const { isAuthenticated, isLoading, user } = useAuth();
 
   const isAdminEfficience = user?.perfil === PERFIL_ADMIN_EFFICIENCE;
+  const podeExecutar = PERFIS_QUE_EXECUTAM.includes(user?.perfil);
 
   const [clientes, setClientes] = useState([]);
   const [isLoadingClientes, setIsLoadingClientes] = useState(false);
   const [erroClientes, setErroClientes] = useState('');
+  const [consultaSemResultado, setConsultaSemResultado] = useState(false);
 
   const [clienteId, setClienteId] = useState(null);
   const [mes, setMes] = useState(() => ultimaCompetenciaFechada().mes);
@@ -376,6 +398,37 @@ export default function ApuracoesPage() {
     }
   }, [carregarClientes, isAdminEfficience, isAuthenticated, isLoading]);
 
+  // Perfil que só consulta (funcionario): sem "Calcular DAS", a tela abre sozinha a
+  // apuração que já existe — leitura apenas (GET), nunca cria nada (FRONT-APUR-2).
+  useEffect(() => {
+    if (isLoading || !isAuthenticated || !user?.perfil || podeExecutar || !clienteIdEfetivo) {
+      return undefined;
+    }
+
+    let cancelado = false;
+    setLoading(true);
+    setErro(null);
+
+    buscarApuracaoExistente({ clienteId: clienteIdEfetivo, mes, ano })
+      .then((resultado) => {
+        if (cancelado) return;
+        setApuracao(resultado);
+        setConsultaSemResultado(!resultado);
+        setValorEditado(resultado ? formatarValorInput(obterValorExibido(resultado)) : '');
+      })
+      .catch((error) => {
+        if (cancelado) return;
+        setErro({ codigo: obterCodigoErro(error), mensagem: obterMensagemErro(error) });
+      })
+      .finally(() => {
+        if (!cancelado) setLoading(false);
+      });
+
+    return () => {
+      cancelado = true;
+    };
+  }, [ano, clienteIdEfetivo, isAuthenticated, isLoading, mes, podeExecutar, user?.perfil]);
+
   function handleSelecionarCliente(event) {
     setClienteId(event.target.value || null);
     setApuracao(null);
@@ -420,13 +473,8 @@ export default function ApuracoesPage() {
     setShowExcluirModal(false);
 
     try {
-      const buscarExistente = async () => {
-        const lista = normalizarApuracoes(
-          await listarApuracoes({ clienteId: clienteIdEfetivo, mes, ano }),
-        );
-        const existente = lista.find((item) => item.regime === REGIME_SIMPLES_NACIONAL);
-        return existente?.id ? buscarApuracao(existente.id) : null;
-      };
+      const buscarExistente = () =>
+        buscarApuracaoExistente({ clienteId: clienteIdEfetivo, mes, ano });
 
       let resultado = await buscarExistente();
 
@@ -696,11 +744,16 @@ export default function ApuracoesPage() {
     janelaCheia && typeof dataInicioAtividade === 'string'
       ? rbt12Mensal.filter((item) => !mesTemReceita(item))
       : [];
+  const subtituloComposicao = !rbt12Proporcional
+    ? 'Receitas dos 12 meses anteriores usadas no cálculo da alíquota.'
+    : apuracao.meses_atividade === 0
+      ? 'Receita do 1º mês de atividade usada no cálculo da alíquota (RBT12 proporcional).'
+      : `Receitas dos ${apuracao.meses_atividade} meses de atividade usadas no cálculo da alíquota (RBT12 proporcional).`;
   const notasConsideradas = Array.isArray(apuracao?.notas_fiscais?.consideradas)
-    ? apuracao.notas_fiscais.consideradas
+    ? ordenarPorEmissao(apuracao.notas_fiscais.consideradas)
     : [];
   const notasExcluidas = Array.isArray(apuracao?.notas_fiscais?.excluidas)
-    ? apuracao.notas_fiscais.excluidas
+    ? ordenarPorEmissao(apuracao.notas_fiscais.excluidas)
     : [];
   const competenciaLabel = `${MESES[mes - 1]?.label}/${ano}`;
 
@@ -772,16 +825,25 @@ export default function ApuracoesPage() {
               </select>
             </label>
 
-            <button
-              type="button"
-              onClick={handleCalcular}
-              disabled={!podeCalcular}
-              className="inline-flex items-center gap-2 rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {loading ? <Spinner /> : null}
-              {loading ? 'Calculando...' : 'Calcular DAS'}
-            </button>
+            {podeExecutar ? (
+              <button
+                type="button"
+                onClick={handleCalcular}
+                disabled={!podeCalcular}
+                className="inline-flex items-center gap-2 rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {loading ? <Spinner /> : null}
+                {loading ? 'Calculando...' : 'Calcular DAS'}
+              </button>
+            ) : null}
           </div>
+
+          {!podeExecutar ? (
+            <p data-testid="aviso-somente-consulta" className="mt-3 text-sm text-zinc-600">
+              Seu perfil só consulta apurações. Para calcular, editar ou aprovar o DAS, fale com um
+              administrador do escritório.
+            </p>
+          ) : null}
 
           {competenciaEmAberto ? (
             <p className="mt-3 text-sm text-amber-700">
@@ -806,6 +868,17 @@ export default function ApuracoesPage() {
         {erroClientes ? (
           <section className="rounded-xl border border-rose-200 bg-rose-50 p-5 shadow-sm">
             <p className="text-sm font-medium text-rose-800">{erroClientes}</p>
+          </section>
+        ) : null}
+
+        {!podeExecutar && !loading && !apuracao && !erro && consultaSemResultado ? (
+          <section
+            data-testid="consulta-sem-apuracao"
+            className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm"
+          >
+            <p className="text-sm text-zinc-700">
+              Nenhuma apuração calculada para {competenciaLabel}.
+            </p>
           </section>
         ) : null}
 
@@ -838,7 +911,7 @@ export default function ApuracoesPage() {
                   </span>
                 )}
 
-                {statusRascunho ? (
+                {statusRascunho && podeExecutar ? (
                   <button
                     type="button"
                     onClick={handleRecalcular}
@@ -1022,7 +1095,7 @@ export default function ApuracoesPage() {
             <header className="border-b border-zinc-100 px-6 py-4">
               <h2 className="text-base font-bold text-zinc-900">Composição da RBT12</h2>
               <p className="mt-1 text-xs text-zinc-500">
-                Receitas dos 12 meses anteriores usadas no cálculo da alíquota.
+                {subtituloComposicao}
               </p>
             </header>
 
@@ -1204,7 +1277,7 @@ export default function ApuracoesPage() {
           </section>
         ) : null}
 
-        {apuracao && statusRascunho ? (
+        {apuracao && statusRascunho && podeExecutar ? (
           <section className="rounded-xl border border-zinc-200 bg-white p-6 shadow-sm">
             <h2 className="text-base font-bold text-zinc-900">Editar valor</h2>
             <p className="mt-1 text-xs text-zinc-500">
@@ -1307,7 +1380,7 @@ export default function ApuracoesPage() {
               <p className="text-sm font-semibold text-emerald-700">
                 Aprovado por {obterNomeAprovador(apuracao, user)} em {formatarDataHora(apuracao.aprovado_em)}
               </p>
-            ) : aprovacaoBloqueada ? (
+            ) : podeExecutar && aprovacaoBloqueada ? (
               <p
                 role="status"
                 data-testid="aviso-aprovacao-bloqueada"
@@ -1318,10 +1391,15 @@ export default function ApuracoesPage() {
                   ? 'Enquanto o DAS for provisório ele não pode ser aprovado. Veja o que fazer no aviso acima.'
                   : orientacaoFolha}
               </p>
-            ) : (
+            ) : podeExecutar ? (
               <p className="text-sm text-zinc-500">Revise os dados acima antes de aprovar este DAS.</p>
+            ) : (
+              <p className="text-sm text-zinc-500">
+                Rascunho: a aprovação é feita por um administrador do escritório.
+              </p>
             )}
 
+            {podeExecutar ? (
             <div className="flex flex-wrap items-center gap-2">
               {statusRascunho ? (
                 <button
@@ -1343,6 +1421,7 @@ export default function ApuracoesPage() {
                 Aprovar DAS
               </button>
             </div>
+            ) : null}
           </section>
         ) : null}
       </main>
@@ -1367,9 +1446,13 @@ export default function ApuracoesPage() {
               </dd>
               <dt className="text-zinc-500">Anexo efetivo</dt>
               <dd className="text-right font-semibold text-zinc-900">{anexoEfetivo ? `Anexo ${anexoEfetivo}` : '-'}</dd>
+              <dt className="text-zinc-500">Receita do mês</dt>
+              <dd className="text-right font-mono font-semibold text-zinc-900">
+                {formatarValor(apuracao?.receita_mes)}
+              </dd>
               <dt className="text-zinc-500">Alíquota efetiva</dt>
               <dd className="text-right font-mono font-semibold text-zinc-900">
-                {formatarPercentual(apuracao?.aliquota_efetiva)}
+                {formatarPercentualPreciso(apuracao?.aliquota_efetiva)}
               </dd>
               <dt className="text-zinc-500">Valor do DAS</dt>
               <dd className="text-right font-mono font-semibold text-zinc-900">
