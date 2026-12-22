@@ -17,7 +17,7 @@ test.describe('Conciliação bancária — página principal (/dashboard/concili
     await expect(page.getByRole('heading', { name: 'Lançamentos Internos' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Extrato Bancário' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Sessões de Conciliação' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Upload OFX' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Enviar extrato OFX' })).toBeVisible();
   });
 
   test('botão "Nova conciliação" não aparece sem extrato processado', async ({ page }) => {
@@ -256,7 +256,7 @@ test.describe('BUG (FRONT-CONC-1) Conciliação: a tela não contradiz o extrato
       new RegExp(`/dashboard/conciliacao/${CONCILIACAO_ID}\\?clienteId=`),
     );
     await expect(page.getByText(/Nenhum extrato enviado/)).not.toBeVisible();
-    await expect(extrato.getByRole('button', { name: 'Upload OFX' })).not.toBeVisible();
+    await expect(extrato.getByRole('button', { name: 'Enviar extrato OFX' })).not.toBeVisible();
 
     await expect(page.getByRole('button', { name: 'Nova conciliação' })).not.toBeVisible();
     await expect(secaoSessoes(page).getByRole('note')).toHaveText(
@@ -332,7 +332,7 @@ test.describe('BUG (FRONT-CONC-1) Conciliação: a tela não contradiz o extrato
       'Período alterado para Junho/2024. Envie o arquivo OFX de novo para importá-lo neste período.',
     );
     await expect.poll(() => consultas.at(-1)).toBe('6/2024');
-    await expect(secaoExtrato(page).getByRole('button', { name: 'Upload OFX' })).toBeVisible();
+    await expect(secaoExtrato(page).getByRole('button', { name: 'Enviar extrato OFX' })).toBeVisible();
   });
 
   const errosDeUpload: [string, number, string][] = [
@@ -361,7 +361,7 @@ test.describe('BUG (FRONT-CONC-1) Conciliação: a tela não contradiz o extrato
       await expect(alerta).not.toContainText(/File too large|malformado|FITID|DTPOSTED|TRNAMT/);
       await expect(alerta.getByRole('button', { name: /^Ir para/ })).toHaveCount(0);
       // Não fica preso: o upload continua disponível no mesmo período.
-      await expect(secaoExtrato(page).getByRole('button', { name: 'Upload OFX' })).toBeEnabled();
+      await expect(secaoExtrato(page).getByRole('button', { name: 'Enviar extrato OFX' })).toBeEnabled();
     });
   }
 
@@ -876,5 +876,246 @@ test.describe('BUG (FRONT-CONC-3) Conciliação: modal "Concluir" acessível pel
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.locator('[inert]')).toHaveCount(0);
+  });
+});
+
+// TELA-CONC (#774). Criados já ligados, como os blocos da FRONT-CONC-1, 2 e 3: o
+// test.fixme do TEST-FRONT-3 (#782) não existe. Login real, API simulada.
+test.describe('BUG (TELA-CONC) Conciliação: tela principal sem inglês, sem contradição e com saída para erro (#774)', () => {
+  type Page = import('@playwright/test').Page;
+
+  const SEM_CONEXAO = 'Não foi possível falar com o servidor. Verifique sua conexão e tente novamente.';
+  const secaoLancamentos = (page: Page) =>
+    page.locator('section', { has: page.getByRole('heading', { name: 'Lançamentos Internos' }) });
+
+  // Mesmo padrão de clientes-regime.spec.ts: o perfil sai do payload do token, e
+  // a API é simulada, então a assinatura não é conferida.
+  function tokenAdminEfficience() {
+    const payload = Buffer.from(JSON.stringify({
+      sub: 'admin-playwright',
+      id: 'admin-playwright',
+      email: 'admin@teste.local',
+      perfil: 'admin_efficience',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    })).toString('base64url');
+    return `e30.${payload}.assinatura`;
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await login(page);
+  });
+
+  test('backend fora do ar: mensagem em português, sem "Nenhum extrato enviado", e "Tentar de novo" recarrega', async ({ page }) => {
+    let foraDoAr = true;
+    await simularApi(page, { extrato: extratoLivre, lancamentos: [lancamento], conciliacoes: [] });
+    // Registrada depois, tem prioridade: derruba as consultas até "voltar o servidor".
+    await page.route(
+      (url) => /\/(conciliacoes\/extrato|conciliacoes|lancamentos-contabeis)$/.test(url.pathname),
+      async (route) => {
+        if (foraDoAr && route.request().method() === 'GET') {
+          await route.abort('connectionrefused');
+          return;
+        }
+        await route.fallback();
+      },
+    );
+    await abrirEm(page, '6', '2024');
+
+    await expect(secaoLancamentos(page)).toContainText(SEM_CONEXAO);
+    await expect(secaoExtrato(page)).toContainText(SEM_CONEXAO);
+    await expect(secaoSessoes(page)).toContainText(SEM_CONEXAO);
+    await expect(page.locator('main')).not.toContainText('Network Error');
+    // Sem resposta, a tela não sabe se há extrato: não pode afirmar que não há.
+    await expect(secaoExtrato(page)).not.toContainText('Nenhum extrato enviado');
+
+    foraDoAr = false;
+    await secaoLancamentos(page).getByRole('button', { name: 'Tentar de novo' }).click();
+    await expect(secaoLancamentos(page).getByRole('row', { name: /Pagamento fornecedor/ })).toBeVisible();
+    await expect(secaoSessoes(page)).not.toContainText(SEM_CONEXAO);
+    await expect(secaoSessoes(page)).toContainText('Nenhuma sessão de conciliação para o período.');
+
+    await secaoExtrato(page).getByRole('button', { name: 'Tentar de novo' }).click();
+    await expect(secaoExtrato(page)).toContainText('10 transações importadas');
+    await expect(secaoExtrato(page)).not.toContainText(SEM_CONEXAO);
+  });
+
+  test('modal de lançamento barra ano com mais de 4 dígitos e valor acima do teto, sem chamar a API', async ({ page }) => {
+    await simularApi(page, { extrato: extratoLivre, lancamentos: [lancamento] });
+    const envios: string[] = [];
+    page.on('request', (requisicao) => {
+      if (requisicao.method() === 'POST' && /\/lancamentos-contabeis$/.test(new URL(requisicao.url()).pathname)) {
+        envios.push(requisicao.postData() ?? '');
+      }
+    });
+    await abrirEm(page, '6', '2024');
+
+    await page.getByRole('button', { name: '+ Adicionar lançamento' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Novo lançamento' });
+    // O Chrome aceita até 6 dígitos no ano do campo de data e o valor vira
+    // "20245-06-05"; o fill do Playwright recusa esse valor num type="date".
+    await page.locator('#data_lancamento').evaluate((campo: HTMLInputElement) => {
+      campo.type = 'text';
+    });
+    await page.locator('#data_lancamento').fill('20245-06-05');
+    await page.locator('#descricao').fill('Ano com cinco dígitos');
+    await page.locator('#valor').fill('10');
+    await dialog.getByRole('button', { name: 'Adicionar lançamento', exact: true }).click();
+    await expect(dialog).toContainText('Informe uma data válida, com o ano em 4 dígitos.');
+
+    await page.locator('#data_lancamento').fill('2024-06-05');
+    await page.locator('#valor').fill('10000000000000');
+    await dialog.getByRole('button', { name: 'Adicionar lançamento', exact: true }).click();
+    await expect(dialog).toContainText('O valor pode ser no máximo R$ 9.999.999.999.999,99.');
+
+    await expect(dialog).not.toContainText('data_lancamento');
+    expect(envios).toEqual([]);
+  });
+
+  test('409 em "Nova conciliação" recarrega o período: o botão some e a sessão criada em outra aba aparece', async ({ page }) => {
+    const estado: Estado = { extrato: extratoLivre, lancamentos: [lancamento], conciliacoes: [] };
+    await simularApi(page, estado);
+    await page.route(
+      (url) => /\/conciliacoes$/.test(url.pathname),
+      async (route) => {
+        if (route.request().method() !== 'POST') {
+          await route.fallback();
+          return;
+        }
+        // Outra aba criou a sessão deste extrato um instante antes.
+        estado.extrato = {
+          ...extratoLivre,
+          conciliacao: { id: CONCILIACAO_ID, status: 'em_andamento', criado_em: '2026-10-12T18:45:00.000Z' },
+        };
+        estado.conciliacoes = [
+          {
+            id: CONCILIACAO_ID, mes: 6, ano: 2024, status: 'em_andamento', total_transacoes: 10, total_conciliadas: 0,
+            criado_em: '2026-10-12T18:45:00.000Z', extrato: { banco: '0237', banco_nome: 'Bradesco', conta: '7654' },
+          },
+        ];
+        await route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ erro: 'Este extrato já tem uma conciliação associada (em andamento ou concluída)' }),
+        });
+      },
+    );
+    await abrirEm(page, '6', '2024');
+
+    await secaoSessoes(page).getByRole('button', { name: 'Nova conciliação' }).click();
+    await expect(secaoSessoes(page)).toContainText('Este extrato já tem uma conciliação associada');
+    await expect(secaoSessoes(page).getByRole('button', { name: 'Nova conciliação' })).toHaveCount(0);
+    await expect(secaoExtrato(page).getByRole('link', { name: 'Ver conciliação' })).toBeVisible();
+    await expect(secaoSessoes(page).getByRole('link', { name: 'Ver detalhes' })).toHaveCount(1);
+    await expect(secaoSessoes(page)).not.toContainText('Nenhuma sessão de conciliação');
+
+    // O erro é do período em que aconteceu: trocar de mês o apaga.
+    await page.getByLabel('Mês').selectOption('7');
+    await expect(secaoSessoes(page)).not.toContainText('Este extrato já tem uma conciliação associada');
+  });
+
+  for (const largura of [375, 1440]) {
+    test(`lista de sessões mostra o banco e o final da conta de cada sessão (${largura} px)`, async ({ page }) => {
+      await page.setViewportSize({ width: largura, height: largura === 375 ? 812 : 900 });
+      await simularApi(page, {
+        extrato: extratoLivre,
+        lancamentos: [lancamento],
+        conciliacoes: [
+          {
+            id: CONCILIACAO_ID, mes: 6, ano: 2024, status: 'em_andamento', total_transacoes: 10, total_conciliadas: 4,
+            criado_em: '2026-10-12T18:45:00.000Z', extrato: { banco: '0237', banco_nome: 'Bradesco', conta: '7654' },
+          },
+          {
+            id: 'cccccccc-cccc-cccc-cccc-ccccccccccc2', mes: 6, ano: 2024, status: 'concluida', total_transacoes: 8,
+            total_conciliadas: 8, criado_em: '2026-10-10T10:00:00.000Z', extrato: { banco: '0341', banco_nome: 'Itaú', conta: '0021' },
+          },
+        ],
+      });
+      await abrirEm(page, '6', '2024');
+
+      const sessoes = secaoSessoes(page);
+      await expect(sessoes.getByText('Bradesco · conta final 7654').filter({ visible: true })).toHaveCount(1);
+      await expect(sessoes.getByText('Itaú · conta final 0021').filter({ visible: true })).toHaveCount(1);
+      await expect(sessoes).not.toContainText('0341');
+      if (largura === 1440) {
+        await expect(sessoes.getByRole('columnheader', { name: 'Conta', exact: true })).toBeVisible();
+        await expect(sessoes.getByRole('columnheader', { name: 'Iniciada em', exact: true })).toBeVisible();
+      }
+    });
+  }
+
+  test('modal de exclusão: descrição longa sem espaços não sai do diálogo em 375 px', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await simularApi(page, { extrato: extratoLivre, lancamentos: [{ ...lancamento, descricao: 'X'.repeat(500) }] });
+    await abrirEm(page, '6', '2024');
+
+    await secaoLancamentos(page).getByRole('button', { name: 'Excluir' }).filter({ visible: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Confirmar exclusão' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Ver mais' })).toBeVisible();
+    const vazamentos = await dialog.evaluate((raiz) =>
+      [raiz, ...raiz.querySelectorAll('*')]
+        .filter((elemento) => elemento.scrollWidth > elemento.clientWidth + 1)
+        .map((elemento) => `${elemento.tagName} ${elemento.scrollWidth} > ${elemento.clientWidth}`),
+    );
+    expect(vazamentos).toEqual([]);
+    await expect(dialog).toContainText('R$ 1.000,00');
+  });
+
+  test('lista longa mostra os 20 lançamentos mais recentes e "Mostrar todos"; trocar de mês volta aos 20', async ({ page }) => {
+    const muitos = Array.from({ length: 25 }, (_, indice) => ({
+      ...lancamento,
+      id: `bbbbbbbb-bbbb-bbbb-bbbb-${String(indice).padStart(12, '0')}`,
+      data_lancamento: `2024-06-${String(25 - indice).padStart(2, '0')}`,
+      descricao: `Lançamento número ${indice + 1}`,
+    }));
+    await simularApi(page, { extrato: extratoLivre, lancamentos: muitos });
+    await abrirEm(page, '6', '2024');
+
+    const secao = secaoLancamentos(page);
+    const linhas = secao.locator('tbody tr');
+    await expect(linhas).toHaveCount(20);
+    await expect(secao).toContainText('Mostrando os 20 lançamentos mais recentes de 25.');
+    await expect(secao.getByRole('row', { name: /Lançamento número 21\b/ })).toHaveCount(0);
+
+    const mostrarTodos = secao.getByRole('button', { name: 'Mostrar todos os 25 lançamentos' });
+    await expect(mostrarTodos).toHaveAttribute('aria-expanded', 'false');
+    await mostrarTodos.click();
+    await expect(linhas).toHaveCount(25);
+    await expect(secao.getByRole('button', { name: 'Mostrar só os 20 mais recentes' })).toHaveAttribute('aria-expanded', 'true');
+
+    await page.getByLabel('Mês').selectOption('7');
+    await expect(linhas).toHaveCount(20);
+  });
+
+  test('admin_efficience: erro na lista de clientes tem "Tentar de novo" e destrava o seletor', async ({ page }) => {
+    let falhar = true;
+    await page.route(
+      (url) => /\/clientes$/.test(url.pathname),
+      async (route) => {
+        if (falhar) {
+          await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ erro: 'Erro ao listar clientes' }) });
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify([{ id: 'dddddddd-dddd-dddd-dddd-dddddddddddd', nome: 'Padaria Aurora' }]),
+        });
+      },
+    );
+    await simularApi(page, { extrato: extratoLivre, lancamentos: [lancamento] });
+    await page.addInitScript((token) => window.localStorage.setItem('token', token), tokenAdminEfficience());
+    await page.goto('/dashboard/contabil/conciliacao');
+
+    await expect(page.locator('main')).toContainText('Erro ao listar clientes');
+    const seletorCliente = page.locator('main select').first();
+    await expect(seletorCliente).toBeDisabled();
+
+    falhar = false;
+    await page.getByRole('button', { name: 'Tentar de novo' }).click();
+    await expect(seletorCliente).toBeEnabled();
+    await expect(page.locator('main')).not.toContainText('Erro ao listar clientes');
+    await seletorCliente.selectOption({ label: 'Padaria Aurora' });
+    await expect(secaoExtrato(page)).toContainText('10 transações importadas');
   });
 });
