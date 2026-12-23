@@ -202,9 +202,13 @@ function obterItensLancamento(lancamento) {
   return [];
 }
 
-function formatarCodigosItem(itens, campo) {
+function plural(quantidade, palavra) {
+  return `${quantidade} ${palavra}${quantidade === 1 ? '' : 's'}`;
+}
+
+function formatarCodigosItem(itens, campo, separador = ', ') {
   const unicos = [...new Set(itens.map((item) => item?.[campo]).filter(Boolean))];
-  return unicos.length ? unicos.join(', ') : '-';
+  return unicos.length ? unicos.join(separador) : '-';
 }
 
 function obterInconsistencias(lancamento) {
@@ -327,11 +331,11 @@ function LancamentoCard({ lancamento }) {
       <dl className="mt-3 space-y-2 border-t border-zinc-100 pt-3 text-sm">
         <div className="flex items-center justify-between gap-3">
           <dt className="text-zinc-500">CNPJ/CPF emitente</dt>
-          <dd className="text-zinc-700">{formatarDocumentoFiscal(lancamento?.cnpj_emitente)}</dd>
+          <dd className="whitespace-nowrap text-zinc-700">{formatarDocumentoFiscal(lancamento?.cnpj_emitente)}</dd>
         </div>
         <div className="flex items-center justify-between gap-3">
           <dt className="text-zinc-500">CNPJ/CPF destinatário</dt>
-          <dd className="text-zinc-700">{formatarDocumentoFiscal(lancamento?.cnpj_destinatario)}</dd>
+          <dd className="whitespace-nowrap text-zinc-700">{formatarDocumentoFiscal(lancamento?.cnpj_destinatario)}</dd>
         </div>
         <div className="flex items-center justify-between gap-3">
           <dt className="text-zinc-500">CFOP</dt>
@@ -566,7 +570,7 @@ export default function FiscalPage() {
           <CardResumo
             titulo="Total de NF-e processadas"
             valor={resumo?.total_nfe ?? 0}
-            detalhe={`${resumo?.entradas?.quantidade ?? 0} entradas · ${resumo?.saidas?.quantidade ?? 0} saídas`}
+            detalhe={`${plural(resumo?.entradas?.quantidade ?? 0, 'entrada')} · ${plural(resumo?.saidas?.quantidade ?? 0, 'saída')}`}
             isLoading={isLoadingResumo}
           />
           <CardResumo
@@ -695,7 +699,7 @@ export default function FiscalPage() {
 
       {!aguardandoSelecaoCliente && !erroLista && !isLoadingLancamentos && lancamentos.length > 0 ? (
         <>
-          <section className="grid gap-3 lg:hidden">
+          <section className="grid gap-3 xl:hidden">
             {lancamentos.map((lancamento, index) => (
               <LancamentoCard
                 key={lancamento?.id || `${lancamento?.chave_nfe}-${index}`}
@@ -704,35 +708,35 @@ export default function FiscalPage() {
             ))}
           </section>
 
-          <section className="hidden overflow-x-auto rounded-xl border border-zinc-200 bg-white shadow-sm lg:block">
+          <section className="hidden overflow-x-auto rounded-xl border border-zinc-200 bg-white shadow-sm xl:block">
             <table className="min-w-full divide-y divide-zinc-200 text-sm">
               <thead className="bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-600">
                 <tr>
-                  <th className="px-4 py-3">Data emissão</th>
-                  <th className="px-4 py-3">Chave da NF-e</th>
-                  <th className="px-4 py-3">Tipo</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">CNPJ/CPF emitente</th>
-                  <th className="px-4 py-3">CNPJ/CPF destinatário</th>
-                  <th className="px-4 py-3">CFOP</th>
-                  <th className="px-4 py-3">NCM</th>
-                  <th className="px-4 py-3">Valor total</th>
+                  <th className="px-2 py-3">Data emissão</th>
+                  <th className="px-2 py-3">Chave da NF-e</th>
+                  <th className="px-2 py-3">Tipo</th>
+                  <th className="px-2 py-3">Status</th>
+                  <th className="px-2 py-3">CNPJ/CPF emitente</th>
+                  <th className="px-2 py-3">CNPJ/CPF destinatário</th>
+                  <th className="px-2 py-3">CFOP</th>
+                  <th className="px-2 py-3">NCM</th>
+                  <th className="px-2 py-3">Valor total</th>
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-zinc-100">
                 {lancamentos.map((lancamento, index) => (
                   <tr key={lancamento?.id || `${lancamento?.chave_nfe}-${index}`}>
-                    <td className="whitespace-nowrap px-4 py-3 text-zinc-700">
+                    <td className="whitespace-nowrap px-2 py-3 text-zinc-700">
                       {formatarData(lancamento?.data_emissao)}
                     </td>
                     <td
-                      className="whitespace-nowrap px-4 py-3 font-mono text-xs text-zinc-700"
+                      className="whitespace-nowrap px-2 py-3 font-mono text-xs text-zinc-700"
                       title={lancamento?.chave_nfe || ''}
                     >
                       {truncarChaveNfe(lancamento?.chave_nfe)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3">
+                    <td className="whitespace-nowrap px-2 py-3">
                       <span
                         className={`rounded-full px-2 py-1 text-xs font-semibold ${classeBadgeTipo(
                           lancamento?.tipo,
@@ -741,7 +745,7 @@ export default function FiscalPage() {
                         {formatarTipo(lancamento?.tipo)}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3">
+                    <td className="whitespace-nowrap px-2 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <StatusLancamentoBadge status={lancamento?.status} />
                         <AlertaInconsistencia
@@ -749,19 +753,19 @@ export default function FiscalPage() {
                         />
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-zinc-700">
+                    <td className="whitespace-nowrap px-2 py-3 text-zinc-700">
                       {formatarDocumentoFiscal(lancamento?.cnpj_emitente)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-zinc-700">
+                    <td className="whitespace-nowrap px-2 py-3 text-zinc-700">
                       {formatarDocumentoFiscal(lancamento?.cnpj_destinatario)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-zinc-700">
-                      {formatarCodigosItem(obterItensLancamento(lancamento), 'cfop')}
+                    <td className="whitespace-pre-line px-2 py-3 font-mono text-xs text-zinc-700">
+                      {formatarCodigosItem(obterItensLancamento(lancamento), 'cfop', '\n')}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-zinc-700">
-                      {formatarCodigosItem(obterItensLancamento(lancamento), 'ncm')}
+                    <td className="whitespace-pre-line px-2 py-3 font-mono text-xs text-zinc-700">
+                      {formatarCodigosItem(obterItensLancamento(lancamento), 'ncm', '\n')}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-medium text-zinc-900">
+                    <td className="whitespace-nowrap px-2 py-3 font-medium text-zinc-900">
                       {formatarValor(lancamento?.valor_total)}
                     </td>
                   </tr>
