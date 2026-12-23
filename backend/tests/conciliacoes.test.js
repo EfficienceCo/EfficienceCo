@@ -255,6 +255,17 @@ describe("POST /conciliacoes/extrato", () => {
     assert.deepEqual(await chaves("237", "123456"), ["237", "123456"]);
   });
 
+  // FRONT-CONC-3 (#772): o card do extrato usa a resposta do upload; mostrava "0237".
+  it("a resposta traz o código e o nome do banco e a conta com os últimos dígitos (#772)", async () => {
+    enfileirarUploadSemDuplicatas();
+    const { res } = await subirEspiando(ofxValido({ bankid: "0237", acctid: "98765-4" }));
+
+    assert.equal(res.statusCode, 201);
+    assert.equal(res.body.banco, "0237");
+    assert.equal(res.body.banco_nome, "Bradesco");
+    assert.equal(res.body.conta, "7654");
+  });
+
   it("TRNAMT que arredonda para 0.00 é ignorado como valor zero, e o valor gravado é o arredondado (#692)", async () => {
     enfileirarUploadSemDuplicatas();
     const ofx = ofxValido({

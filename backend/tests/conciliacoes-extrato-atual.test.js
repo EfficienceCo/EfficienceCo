@@ -121,12 +121,28 @@ describe("GET /conciliacoes/extrato", () => {
       extrato: {
         extrato_id: EXTRATO_ID,
         banco: "Itaú",
+        banco_nome: "Itaú",
         conta: "1234",
         total_transacoes: 2,
         enviado_em: "2026-08-05T12:00:00.000Z",
         conciliacao: null,
       },
     });
+  });
+
+  // FRONT-CONC-3 (#772): a tela mostrava "Banco 0237". O código segue em `banco` e o nome
+  // vem em `banco_nome`, pela mesma tabela do PDF.
+  it("devolve o nome do banco ao lado do código (#772)", async () => {
+    queueExtratoEncontrado({ banco: "0237", conta: "7654" });
+    queue("conciliacoes", "limit", { data: [], error: null });
+    queue("transacoes_extrato", "await", { data: [], error: null });
+
+    const res = criarResposta();
+    await buscarExtratoAtual(reqBase(), res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.extrato.banco, "0237");
+    assert.equal(res.body.extrato.banco_nome, "Bradesco");
+    assert.equal(res.body.extrato.conta, "7654");
   });
 
   // FRONT-CONC-1 (#770): antes vinha { extrato: null } e a tela dizia "Nenhum extrato

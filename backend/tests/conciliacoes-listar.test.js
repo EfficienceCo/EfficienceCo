@@ -159,6 +159,27 @@ describe("GET /conciliacoes", () => {
     assert.equal(filtrosEq.some(([coluna]) => coluna === "ano"), false);
   });
 
+  it("cada sessão traz o código e o nome do banco do extrato (#772)", async () => {
+    queue("conciliacoes", "await", {
+      data: [
+        { id: CONCILIACAO_ID, extrato_id: "extrato-1" },
+        { id: "cccccccc-cccc-cccc-cccc-cccccccccccc", extrato_id: null },
+      ],
+      error: null,
+    });
+    queue("extratos_bancarios", "await", {
+      data: [{ id: "extrato-1", banco: "0237", conta: "7654" }],
+      error: null,
+    });
+
+    const res = criarResposta();
+    await listarConciliacoes(reqBase(), res);
+
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body[0].extrato, { banco: "0237", banco_nome: "Bradesco", conta: "7654" });
+    assert.equal(res.body[1].extrato, null);
+  });
+
   it("500 quando falha a busca dos extratos", async () => {
     queue("conciliacoes", "await", {
       data: [{ id: CONCILIACAO_ID, extrato_id: "extrato-1" }],
@@ -186,6 +207,18 @@ describe("GET /conciliacoes/:id", () => {
 
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.extrato, null);
+  });
+
+  it("200: extrato com o código e o nome do banco (#772)", async () => {
+    queueConciliacaoValida({ extrato_id: "extrato-1" });
+    queue("pares_conciliacao", "await", { data: [], error: null });
+    queue("extratos_bancarios", "maybeSingle", { data: { banco: "0237", conta: "7654" }, error: null });
+
+    const res = criarResposta();
+    await buscarConciliacao(reqBase({ params: { id: CONCILIACAO_ID } }), res);
+
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body.extrato, { banco: "0237", banco_nome: "Bradesco", conta: "7654" });
   });
 
   it("500 quando falha a busca do extrato", async () => {
