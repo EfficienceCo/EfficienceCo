@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { SignedXml } from "xml-crypto";
 import { gerarXmlS2200 } from "../src/utils/esocial-xml.util.js";
 import { assinarXmlEvento } from "../src/utils/esocial-assinatura.util.js";
 import { gerarPfxTeste } from "./fixtures/esocial-cert-fixture.js";
@@ -67,11 +68,25 @@ describe("esocial-assinatura.util", () => {
     assert.match(assinado, /rsa-sha256/i);
   });
 
-  it("A3.3 referencia o atributo Id do evento", () => {
+  // Esperado tirado do Manual do Desenvolvedor v1.16, §6.7: <Signature> depois
+  // do evento, dentro de <eSocial>, com URI vazia (mesma ordem do XSD).
+  it("A3.3 assinatura é irmã do evento, com URI vazia, e confere", () => {
     const xml = gerarXmlS2200(funcionarioCLT(), admissaoCLT());
     const { privateKeyPem, certificatePem } = gerarPfxTeste();
     const assinado = assinarXmlEvento(xml, { privateKeyPem, certificatePem });
-    const id = xml.match(/\bId="(ID[^"]+)"/)[1];
-    assert.match(assinado, new RegExp(`URI="#${id}"`));
+    assert.match(assinado, /<\/evtAdmissao>\s*<Signature [\s\S]*<\/Signature><\/eSocial>$/);
+    assert.match(assinado, /<Reference URI="">/);
+
+    const confere = (documento) => {
+      const verificador = new SignedXml({ publicCert: certificatePem });
+      verificador.loadSignature(documento.match(/<Signature [\s\S]*<\/Signature>/)[0]);
+      try {
+        return verificador.checkSignature(documento);
+      } catch {
+        return false;
+      }
+    };
+    assert.equal(confere(assinado), true);
+    assert.equal(confere(assinado.replace("EMP0001", "EMP0002")), false);
   });
 });
