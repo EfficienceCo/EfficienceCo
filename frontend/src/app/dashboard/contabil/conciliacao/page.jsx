@@ -7,7 +7,8 @@ import { useAuth } from '../../../../context/AuthContext';
 import { FecharIcon } from '../../../../components/icons/AutomacaoIcons';
 import TextoExpansivel from '../../../../components/ui/TextoExpansivel';
 import useModalAcessivel from '../../../../hooks/useModalAcessivel';
-import { finalDaConta, nomeDoBanco } from '../../../../utils/bancoConta';
+import { finalDaConta, nomeDoBanco, rotuloBancoConta } from '../../../../utils/bancoConta';
+import { obterMensagemErro } from './mensagens-conciliacao';
 import { listarClientes } from '../../../../services/clientes.service';
 import {
   buscarExtratoAtual,
@@ -64,14 +65,24 @@ const STATUS_CONCILIACAO_META = {
 // enviar, em vez de deixar o 400 da API chegar com o nome do campo em snake_case.
 const DESCRICAO_MAXIMO = 500;
 const CATEGORIA_MAXIMO = 100;
+// Teto do valor no backend (lancamentos-contabeis.controller.js, NUMERIC(15,2)).
+const VALOR_MAXIMO = 9999999999999.99;
 
-function obterMensagemErro(error, fallback = 'Não foi possível processar a solicitação.') {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
+// Lista longa empurrava o extrato e as sessões para milhares de pixels abaixo
+// (77 lançamentos em Março/2023 no dev): mostra os mais recentes e "Mostrar todos".
+const LANCAMENTOS_VISIVEIS = 20;
+
+// O Chrome aceita até 6 dígitos no ano do <input type="date"> ("20245-06-05"):
+// sem esta checagem, o 400 do backend chegava com o nome do campo em snake_case.
+function dataLancamentoValida(texto) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+  if (!match) {
+    return false;
+  }
+
+  const [ano, mes, dia] = match.slice(1).map(Number);
+  const data = new Date(ano, mes - 1, dia);
+  return data.getFullYear() === ano && data.getMonth() === mes - 1 && data.getDate() === dia;
 }
 
 function rotuloMesAno(mes, ano) {
@@ -274,6 +285,17 @@ function BadgeStatusSessao({ status }) {
   );
 }
 
+// A lista devolve `extrato { banco, banco_nome, conta }`: com duas contas no
+// mesmo mês, sem isso não dava para saber de qual conta era cada sessão.
+function rotuloContaSessao(sessao) {
+  const extrato = sessao?.extrato;
+  if (!extrato) {
+    return '';
+  }
+
+  return rotuloBancoConta({ banco: extrato.banco, bancoNome: extrato.banco_nome, conta: extrato.conta });
+}
+
 function hrefSessao(sessaoId, clienteId) {
   return `/dashboard/conciliacao/${sessaoId}?clienteId=${encodeURIComponent(clienteId)}`;
 }
@@ -320,6 +342,8 @@ function LancamentoCard({ lancamento, onExcluir }) {
 }
 
 function SessaoCard({ sessao, clienteId }) {
+  const conta = rotuloContaSessao(sessao);
+
   return (
     <article className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
       <div className="flex items-start justify-between gap-3">
@@ -330,7 +354,9 @@ function SessaoCard({ sessao, clienteId }) {
         <BadgeStatusSessao status={sessao?.status} />
       </div>
 
-      <p className="mt-2 text-sm text-zinc-700">
+      {conta ? <p className="mt-2 text-sm font-medium text-zinc-800">{conta}</p> : null}
+
+      <p className="mt-1 text-sm text-zinc-700">
         Conciliadas: {sessao?.total_conciliadas ?? 0} de {sessao?.total_transacoes ?? 0}
       </p>
 
@@ -343,6 +369,25 @@ function SessaoCard({ sessao, clienteId }) {
         </Link>
       </div>
     </article>
+  );
+}
+
+// Erro ao carregar dados do período: sem "Tentar de novo" a única saída era
+// recarregar a página (e, com a lista de clientes, o seletor ficava travado).
+function ErroComRetentativa({ mensagem, onTentarDeNovo, className = 'm-5' }) {
+  return (
+    <div
+      className={`${className} flex flex-col gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:flex-row sm:items-center sm:justify-between`}
+    >
+      <p>{mensagem}</p>
+      <button
+        type="button"
+        onClick={onTentarDeNovo}
+        className="shrink-0 self-start rounded-md border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 transition hover:bg-rose-100 sm:self-auto"
+      >
+        Tentar de novo
+      </button>
+    </div>
   );
 }
 
@@ -395,6 +440,7 @@ export default function ConciliacaoPage() {
   const [lancamentos, setLancamentos] = useState([]);
   const [isLoadingLancamentos, setIsLoadingLancamentos] = useState(true);
   const [erroLancamentos, setErroLancamentos] = useState('');
+  const [mostrarTodosLancamentos, setMostrarTodosLancamentos] = useState(false);
 
   const [conciliacoes, setConciliacoes] = useState([]);
   const [isLoadingConciliacoes, setIsLoadingConciliacoes] = useState(true);
@@ -532,13 +578,14 @@ export default function ConciliacaoPage() {
   // sem isso, "N transações importadas" e o botão "Nova conciliação" só
   // existiam em memória e somiam a cada F5, troca de mês/ano ou volta da
   // revisão, obrigando reenvio do OFX (e criando extrato duplicado).
-  useEffect(() => {
+  const carregarExtrato = useCallback(() => {
     const idRequisicao = (requisicaoExtratoIdRef.current += 1);
 
     setExtrato(null);
     setErroUpload(null);
 
     if (!clienteIdEfetivo) {
+      setIsLoadingExtrato(false);
       return;
     }
 
@@ -560,9 +607,12 @@ export default function ConciliacaoPage() {
           return;
         }
 
+        // `aoCarregar`: o erro é da consulta, não de um arquivo enviado; a tela
+        // oferece "Tentar de novo" em vez de pedir outro arquivo.
         setErroUpload({
           mensagem: obterMensagemErro(error, 'Não foi possível recuperar o extrato enviado para este período.'),
           periodoArquivo: null,
+          aoCarregar: true,
         });
       })
       .finally(() => {
@@ -570,6 +620,15 @@ export default function ConciliacaoPage() {
           setIsLoadingExtrato(false);
         }
       });
+  }, [clienteIdEfetivo, filtroMes, filtroAno]);
+
+  useEffect(() => {
+    carregarExtrato();
+  }, [carregarExtrato]);
+
+  // Trocar cliente ou período volta a lista aos lançamentos mais recentes.
+  useEffect(() => {
+    setMostrarTodosLancamentos(false);
   }, [clienteIdEfetivo, filtroMes, filtroAno]);
 
   useEffect(() => {
@@ -627,6 +686,11 @@ export default function ConciliacaoPage() {
       return;
     }
 
+    if (!dataLancamentoValida(formData.data_lancamento)) {
+      setErroFormulario('Informe uma data válida, com o ano em 4 dígitos.');
+      return;
+    }
+
     if (descricao.length > DESCRICAO_MAXIMO) {
       setErroFormulario(`A descrição pode ter no máximo ${DESCRICAO_MAXIMO} caracteres.`);
       return;
@@ -644,6 +708,12 @@ export default function ConciliacaoPage() {
 
     if (!Number.isFinite(valorNumero) || valorNumero <= 0) {
       setErroFormulario('Informe um valor válido maior que zero.');
+      return;
+    }
+
+    // Arredondado a centavos, como o backend compara.
+    if (Math.round(valorNumero * 100) / 100 > VALOR_MAXIMO) {
+      setErroFormulario(`O valor pode ser no máximo ${formatarValor(VALOR_MAXIMO)}.`);
       return;
     }
 
@@ -784,9 +854,12 @@ export default function ConciliacaoPage() {
     }
   }
 
+  // Avisos e o erro de "Nova conciliação" são do período na tela: trocar de
+  // cliente ou período os apaga (o erro de iniciar ficava no mês seguinte).
   function limparAvisos() {
     setAvisoExtrato('');
     setAvisoLancamento('');
+    setErroIniciar('');
   }
 
   // Atalho do erro de período: só troca o filtro (o que recarrega lançamentos,
@@ -823,11 +896,24 @@ export default function ConciliacaoPage() {
     } catch (error) {
       setErroIniciar(obterMensagemErro(error, 'Não foi possível iniciar a conciliação.'));
       setIsIniciandoConciliacao(false);
+      // 409: outra aba ou pessoa já criou a sessão deste extrato, ou casou um
+      // lançamento do período ao mesmo tempo. Recarrega o período para a tela
+      // mostrar a sessão e o "Ver conciliação", em vez de manter um botão que
+      // só repete o erro ao lado de "Nenhuma sessão".
+      if (error?.response?.status === 409) {
+        carregarExtrato();
+        carregarDados();
+      }
     }
   }
 
   if (isLoading) {
-    return <p>Carregando...</p>;
+    return (
+      <main className="flex items-center gap-3 p-6 text-sm text-zinc-600">
+        <Spinner />
+        <span>Carregando...</span>
+      </main>
+    );
   }
 
   if (!isAuthenticated) {
@@ -839,6 +925,11 @@ export default function ConciliacaoPage() {
   const extratoLivre = Boolean(extrato?.extratoId) && !extratoConciliado;
   const podeIniciarConciliacao = extratoLivre && lancamentos.length > 0;
   const periodoSelecionado = rotuloMesAno(filtroMes, filtroAno);
+  const lancamentosOcultos = Math.max(lancamentos.length - LANCAMENTOS_VISIVEIS, 0);
+  const lancamentosVisiveis =
+    mostrarTodosLancamentos || lancamentosOcultos === 0
+      ? lancamentos
+      : lancamentos.slice(0, LANCAMENTOS_VISIVEIS);
 
   // Por que "Nova conciliação" não aparece com extrato na tela: extrato já
   // conciliado, ou mês sem lançamentos (a conciliação compara os dois). A tela
@@ -945,9 +1036,7 @@ export default function ConciliacaoPage() {
         </section>
 
         {erroClientes ? (
-          <section className="rounded-xl border border-rose-200 bg-rose-50 p-5 shadow-sm">
-            <p className="text-sm font-medium text-rose-800">{erroClientes}</p>
-          </section>
+          <ErroComRetentativa mensagem={erroClientes} onTentarDeNovo={carregarClientes} className="" />
         ) : null}
 
         {aguardandoSelecaoCliente ? (
@@ -992,9 +1081,7 @@ export default function ConciliacaoPage() {
               ) : null}
 
               {erroLancamentos ? (
-                <p className="m-5 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
-                  {erroLancamentos}
-                </p>
+                <ErroComRetentativa mensagem={erroLancamentos} onTentarDeNovo={carregarDados} />
               ) : null}
 
               {!erroLancamentos && isLoadingLancamentos ? (
@@ -1010,8 +1097,8 @@ export default function ConciliacaoPage() {
 
               {!erroLancamentos && !isLoadingLancamentos && lancamentos.length > 0 ? (
                 <>
-                  <ul className="grid gap-3 p-4 lg:hidden">
-                    {lancamentos.map((lancamento, index) => (
+                  <ul id="lista-lancamentos-cards" className="grid gap-3 p-4 lg:hidden">
+                    {lancamentosVisiveis.map((lancamento, index) => (
                       <li key={lancamento?.id || `${lancamento?.descricao}-${index}`}>
                         <LancamentoCard lancamento={lancamento} onExcluir={abrirModalDelete} />
                       </li>
@@ -1031,8 +1118,8 @@ export default function ConciliacaoPage() {
                         </tr>
                       </thead>
 
-                      <tbody className="divide-y divide-zinc-100">
-                        {lancamentos.map((lancamento, index) => (
+                      <tbody id="lista-lancamentos-tabela" className="divide-y divide-zinc-100">
+                        {lancamentosVisiveis.map((lancamento, index) => (
                           <tr key={lancamento?.id || `${lancamento?.descricao}-${index}`}>
                             <td className="whitespace-nowrap px-4 py-3 text-zinc-700">
                               {formatarData(lancamento?.data_lancamento)}
@@ -1075,6 +1162,27 @@ export default function ConciliacaoPage() {
                       </tbody>
                     </table>
                   </div>
+
+                  {lancamentosOcultos > 0 ? (
+                    <div className="flex flex-col gap-2 border-t border-zinc-100 p-4 text-sm text-zinc-600 sm:flex-row sm:items-center sm:justify-between">
+                      <p>
+                        {mostrarTodosLancamentos
+                          ? `Mostrando os ${lancamentos.length} lançamentos do período.`
+                          : `Mostrando os ${LANCAMENTOS_VISIVEIS} lançamentos mais recentes de ${lancamentos.length}.`}
+                      </p>
+                      <button
+                        type="button"
+                        aria-expanded={mostrarTodosLancamentos}
+                        aria-controls="lista-lancamentos-cards lista-lancamentos-tabela"
+                        onClick={() => setMostrarTodosLancamentos((valor) => !valor)}
+                        className="self-start rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 sm:self-auto"
+                      >
+                        {mostrarTodosLancamentos
+                          ? `Mostrar só os ${LANCAMENTOS_VISIVEIS} mais recentes`
+                          : `Mostrar todos os ${lancamentos.length} lançamentos`}
+                      </button>
+                    </div>
+                  ) : null}
                 </>
               ) : null}
             </section>
@@ -1114,6 +1222,15 @@ export default function ConciliacaoPage() {
                       Ir para {rotuloMesAno(erroUpload.periodoArquivo.mes, erroUpload.periodoArquivo.ano)}
                     </button>
                   ) : null}
+                  {erroUpload.aoCarregar ? (
+                    <button
+                      type="button"
+                      onClick={carregarExtrato}
+                      className="rounded-md border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 transition hover:bg-rose-100"
+                    >
+                      Tentar de novo
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
 
@@ -1129,7 +1246,7 @@ export default function ConciliacaoPage() {
               {isUploadingExtrato ? (
                 <div className="mt-4 flex items-center gap-3 text-sm text-zinc-600">
                   <Spinner />
-                  <span>Processando...</span>
+                  <span>Enviando o extrato...</span>
                 </div>
               ) : isLoadingExtrato ? (
                 <div className="mt-4 flex items-center gap-3 text-sm text-zinc-600">
@@ -1193,7 +1310,10 @@ export default function ConciliacaoPage() {
                     </button>
                   </div>
                 </div>
-              ) : (
+              ) : erroUpload?.aoCarregar ? null : (
+                // Com a consulta do extrato falhando, a tela não sabe se há extrato:
+                // dizer "Nenhum extrato enviado" ao lado do erro seria afirmar o que
+                // não se sabe (mesma contradição da FRONT-CONC-1).
                 <div className="mt-4 space-y-3">
                   <p className="text-sm text-zinc-500">
                     Nenhum extrato enviado para {periodoSelecionado}. Envie o arquivo OFX exportado do
@@ -1205,7 +1325,7 @@ export default function ConciliacaoPage() {
                     className="inline-flex items-center gap-2 rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-700"
                   >
                     <UploadIcon />
-                    Upload OFX
+                    Enviar extrato OFX
                   </button>
                 </div>
               )}
@@ -1215,7 +1335,9 @@ export default function ConciliacaoPage() {
               <header className="flex flex-col gap-3 border-b border-zinc-100 p-5 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h2 className="text-lg font-semibold text-zinc-900">Sessões de Conciliação</h2>
-                  <p className="mt-1 text-sm text-zinc-500">Sessões anteriores do período selecionado.</p>
+                  <p className="mt-1 text-sm text-zinc-500">
+                    Conciliações em andamento e concluídas do período selecionado.
+                  </p>
                 </div>
 
                 {podeIniciarConciliacao ? (
@@ -1261,9 +1383,7 @@ export default function ConciliacaoPage() {
               ) : null}
 
               {erroConciliacoes ? (
-                <p className="m-5 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
-                  {erroConciliacoes}
-                </p>
+                <ErroComRetentativa mensagem={erroConciliacoes} onTentarDeNovo={carregarDados} />
               ) : null}
 
               {!erroConciliacoes && isLoadingConciliacoes ? (
@@ -1291,7 +1411,8 @@ export default function ConciliacaoPage() {
                     <table className="min-w-full divide-y divide-zinc-200 text-sm">
                       <thead className="bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-600">
                         <tr>
-                          <th className="px-4 py-3">Data</th>
+                          <th className="px-4 py-3">Iniciada em</th>
+                          <th className="px-4 py-3">Conta</th>
                           <th className="px-4 py-3">Status</th>
                           <th className="px-4 py-3">Conciliadas / Total</th>
                           <th className="px-4 py-3" />
@@ -1303,6 +1424,9 @@ export default function ConciliacaoPage() {
                           <tr key={sessao?.id}>
                             <td className="whitespace-nowrap px-4 py-3 text-zinc-700">
                               {formatarDataHora(sessao?.criado_em)}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 text-zinc-700">
+                              {rotuloContaSessao(sessao) || '-'}
                             </td>
                             <td className="whitespace-nowrap px-4 py-3">
                               <BadgeStatusSessao status={sessao?.status} />
@@ -1503,9 +1627,12 @@ export default function ConciliacaoPage() {
               Confirmar exclusão
             </h2>
             <p className="mt-2 text-sm text-zinc-600">Deseja realmente excluir este lançamento?</p>
-            <p className="mt-2 rounded-md bg-zinc-100 px-3 py-2 text-xs text-zinc-700">
-              {lancamentoParaDeletar.descricao || '-'} — {formatarValor(lancamentoParaDeletar.valor)}
-            </p>
+            {/* Descrição sem espaços (até 500 caracteres) saía pela lateral do
+                modal no celular: quebra e recolhe como na lista (TELA-CONC). */}
+            <div className="mt-2 rounded-md bg-zinc-100 px-3 py-2 text-xs text-zinc-700">
+              <TextoExpansivel texto={lancamentoParaDeletar.descricao || '-'} />
+              <p className="mt-1 font-semibold text-zinc-900">{formatarValor(lancamentoParaDeletar.valor)}</p>
+            </div>
 
             {erroDelete ? (
               <p className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
