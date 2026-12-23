@@ -23,19 +23,20 @@ test.describe('Folha #440 — retry da saída (API simulada)', () => {
         }
         if (consultaFalha) return route.fulfill({ status: 500, json: { erro: 'Consulta indisponível' } });
         return route.fulfill({ json: {
-          processamento_id: id, status: 'concluido', saida_status: saidaStatus,
+          processamento_id: id, status: saidaStatus === 'erro' ? 'erro' : 'concluido', saida_status: saidaStatus,
           motivo_erro: saidaStatus === 'erro' ? motivo : null, mes_referencia: '2026-07-01',
           arquivos: [{ id: 'calc-1', nome: 'holerite_joao.pdf', tipo: 'holerite', funcionario: 'João' }],
         } });
       });
       await page.goto(`/dashboard/folha/status?processamento_id=${id}`);
       // A tela mantém os dois layouts no DOM; validar somente o que está visível.
-      const aviso = page.getByText('Falha ao gerar arquivos', { exact: true }).filter({ visible: true });
+      const aviso = page.getByText('Concluído com falha nos arquivos', { exact: true }).filter({ visible: true });
       const erro = page.getByText(motivo, { exact: true }).filter({ visible: true });
       const retry = page.getByRole('button', { name: 'Tentar novamente', exact: true });
       await expect(aviso).toBeVisible();
       await expect(erro).toBeVisible();
-      await expect(page.getByText('holerite_joao.pdf', { exact: true }).filter({ visible: true })).toBeVisible();
+      const arquivo = page.getByText('holerite_joao.pdf', { exact: true }).filter({ visible: true });
+      await expect(arquivo).toHaveCount(0);
       await retry.click();
       await expect(page.getByText('Storage indisponível', { exact: true })).toBeVisible();
       await expect(retry).toBeEnabled();
@@ -44,6 +45,7 @@ test.describe('Folha #440 — retry da saída (API simulada)', () => {
       await expect(aviso).toHaveCount(0);
       await expect(erro).toHaveCount(0);
       await expect(retry).toHaveCount(0);
+      await expect(arquivo).toBeVisible();
       expect(tentativas).toBe(2);
       saidaStatus = 'erro';
       await page.getByRole('button', { name: 'Atualizar lista', exact: true }).click();
