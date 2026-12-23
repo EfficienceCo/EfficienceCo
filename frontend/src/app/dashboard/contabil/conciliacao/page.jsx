@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../../../context/AuthContext';
 import { FecharIcon } from '../../../../components/icons/AutomacaoIcons';
+import TextoExpansivel from '../../../../components/ui/TextoExpansivel';
 import { listarClientes } from '../../../../services/clientes.service';
 import {
   buscarExtratoAtual,
@@ -247,6 +248,98 @@ function obterStatusConciliacaoMeta(status) {
       label: status || '-',
       classes: 'bg-zinc-100 text-zinc-700 ring-zinc-200',
     }
+  );
+}
+
+function BadgeTipoLancamento({ tipo }) {
+  return (
+    <span className={`rounded-full px-2 py-1 text-xs font-semibold ${classeBadgeTipo(tipo)}`}>
+      {formatarTipoLancamento(tipo)}
+    </span>
+  );
+}
+
+function BadgeStatusSessao({ status }) {
+  const statusMeta = obterStatusConciliacaoMeta(status);
+
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ring-1 ${statusMeta.classes}`}
+    >
+      {statusMeta.label}
+    </span>
+  );
+}
+
+function hrefSessao(sessaoId, clienteId) {
+  return `/dashboard/conciliacao/${sessaoId}?clienteId=${encodeURIComponent(clienteId)}`;
+}
+
+// Abaixo de lg a lista vira cards, como na revisão (#565): a tabela rolava na
+// horizontal dentro do card, sem indicação, e escondia Valor e Excluir (FRONT-CONC-2).
+function LancamentoCard({ lancamento, onExcluir }) {
+  return (
+    <article className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-zinc-900">{formatarData(lancamento?.data_lancamento)}</p>
+          <TextoExpansivel texto={lancamento?.descricao || '-'} className="text-sm text-zinc-700" />
+        </div>
+        <p className="shrink-0 text-right text-sm font-semibold text-zinc-900">
+          {formatarValor(lancamento?.valor)}
+        </p>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <BadgeTipoLancamento tipo={lancamento?.tipo} />
+          <span
+            className={`rounded-full px-2 py-1 text-xs font-semibold ${
+              lancamento?.conciliado ? 'bg-emerald-100 text-emerald-700' : 'bg-zinc-100 text-zinc-700'
+            }`}
+          >
+            {lancamento?.conciliado ? 'Conciliado' : 'Não conciliado'}
+          </span>
+        </div>
+
+        {!lancamento?.conciliado ? (
+          <button
+            type="button"
+            onClick={(event) => onExcluir(lancamento, event.currentTarget)}
+            className="rounded-md border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-medium text-rose-700 transition hover:bg-rose-100"
+          >
+            Excluir
+          </button>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+function SessaoCard({ sessao, clienteId }) {
+  return (
+    <article className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Iniciada em</p>
+          <p className="mt-0.5 text-sm font-medium text-zinc-900">{formatarDataHora(sessao?.criado_em)}</p>
+        </div>
+        <BadgeStatusSessao status={sessao?.status} />
+      </div>
+
+      <p className="mt-2 text-sm text-zinc-700">
+        Conciliadas: {sessao?.total_conciliadas ?? 0} de {sessao?.total_transacoes ?? 0}
+      </p>
+
+      <div className="mt-3 border-t border-zinc-100 pt-3">
+        <Link
+          href={hrefSessao(sessao?.id, clienteId)}
+          className="block rounded-md border border-sky-200 bg-sky-50 px-4 py-2 text-center text-sm font-medium text-sky-700 transition hover:bg-sky-100"
+        >
+          Ver detalhes
+        </Link>
+      </div>
+    </article>
   );
 }
 
@@ -1002,67 +1095,73 @@ export default function ConciliacaoPage() {
               ) : null}
 
               {!erroLancamentos && !isLoadingLancamentos && lancamentos.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="min-w-full divide-y divide-zinc-200 text-sm">
-                    <thead className="bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-600">
-                      <tr>
-                        <th className="px-4 py-3">Data</th>
-                        <th className="px-4 py-3">Descrição</th>
-                        <th className="px-4 py-3">Tipo</th>
-                        <th className="px-4 py-3">Valor</th>
-                        <th className="px-4 py-3">Conciliado?</th>
-                        <th className="px-4 py-3">Ações</th>
-                      </tr>
-                    </thead>
+                <>
+                  <ul className="grid gap-3 p-4 lg:hidden">
+                    {lancamentos.map((lancamento, index) => (
+                      <li key={lancamento?.id || `${lancamento?.descricao}-${index}`}>
+                        <LancamentoCard lancamento={lancamento} onExcluir={abrirModalDelete} />
+                      </li>
+                    ))}
+                  </ul>
 
-                    <tbody className="divide-y divide-zinc-100">
-                      {lancamentos.map((lancamento, index) => (
-                        <tr key={lancamento?.id || `${lancamento?.descricao}-${index}`}>
-                          <td className="whitespace-nowrap px-4 py-3 text-zinc-700">
-                            {formatarData(lancamento?.data_lancamento)}
-                          </td>
-                          <td className="px-4 py-3 text-zinc-700">{lancamento?.descricao || '-'}</td>
-                          <td className="whitespace-nowrap px-4 py-3">
-                            <span
-                              className={`rounded-full px-2 py-1 text-xs font-semibold ${classeBadgeTipo(
-                                lancamento?.tipo,
-                              )}`}
-                            >
-                              {formatarTipoLancamento(lancamento?.tipo)}
-                            </span>
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3 font-medium text-zinc-900">
-                            {formatarValor(lancamento?.valor)}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3">
-                            <span
-                              className={`rounded-full px-2 py-1 text-xs font-semibold ${
-                                lancamento?.conciliado
-                                  ? 'bg-emerald-100 text-emerald-700'
-                                  : 'bg-zinc-100 text-zinc-700'
-                              }`}
-                            >
-                              {lancamento?.conciliado ? 'Sim' : 'Não'}
-                            </span>
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3">
-                            {!lancamento?.conciliado ? (
-                              <button
-                                type="button"
-                                onClick={(event) => abrirModalDelete(lancamento, event.currentTarget)}
-                                className="rounded-md border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-100"
-                              >
-                                Excluir
-                              </button>
-                            ) : (
-                              <span className="text-xs text-zinc-400">-</span>
-                            )}
-                          </td>
+                  <div className="hidden overflow-x-auto lg:block">
+                    <table className="min-w-full divide-y divide-zinc-200 text-sm">
+                      <thead className="bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-600">
+                        <tr>
+                          <th className="px-4 py-3">Data</th>
+                          <th className="px-4 py-3">Descrição</th>
+                          <th className="px-4 py-3">Tipo</th>
+                          <th className="px-4 py-3">Valor</th>
+                          <th className="px-4 py-3">Conciliado?</th>
+                          <th className="px-4 py-3">Ações</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+
+                      <tbody className="divide-y divide-zinc-100">
+                        {lancamentos.map((lancamento, index) => (
+                          <tr key={lancamento?.id || `${lancamento?.descricao}-${index}`}>
+                            <td className="whitespace-nowrap px-4 py-3 text-zinc-700">
+                              {formatarData(lancamento?.data_lancamento)}
+                            </td>
+                            <td className="px-4 py-3 text-zinc-700">
+                              <TextoExpansivel texto={lancamento?.descricao || '-'} />
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3">
+                              <BadgeTipoLancamento tipo={lancamento?.tipo} />
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 font-medium text-zinc-900">
+                              {formatarValor(lancamento?.valor)}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3">
+                              <span
+                                className={`rounded-full px-2 py-1 text-xs font-semibold ${
+                                  lancamento?.conciliado
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : 'bg-zinc-100 text-zinc-700'
+                                }`}
+                              >
+                                {lancamento?.conciliado ? 'Sim' : 'Não'}
+                              </span>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3">
+                              {!lancamento?.conciliado ? (
+                                <button
+                                  type="button"
+                                  onClick={(event) => abrirModalDelete(lancamento, event.currentTarget)}
+                                  className="rounded-md border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-100"
+                                >
+                                  Excluir
+                                </button>
+                              ) : (
+                                <span className="text-xs text-zinc-400">-</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               ) : null}
             </section>
 
@@ -1082,7 +1181,9 @@ export default function ConciliacaoPage() {
                   role="alert"
                   className="mt-3 space-y-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
                 >
-                  <p>
+                  {/* O nome do arquivo vem do computador do usuário: sem espaços, ele
+                      alargava a página inteira no celular (FRONT-CONC-2). */}
+                  <p className="[overflow-wrap:anywhere]">
                     {erroUpload.arquivoNome ? (
                       <strong className="font-semibold">
                         O arquivo {erroUpload.arquivoNome} não foi importado.{' '}
@@ -1263,50 +1364,52 @@ export default function ConciliacaoPage() {
               ) : null}
 
               {!erroConciliacoes && !isLoadingConciliacoes && conciliacoes.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="min-w-full divide-y divide-zinc-200 text-sm">
-                    <thead className="bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-600">
-                      <tr>
-                        <th className="px-4 py-3">Data</th>
-                        <th className="px-4 py-3">Status</th>
-                        <th className="px-4 py-3">Conciliadas / Total</th>
-                        <th className="px-4 py-3" />
-                      </tr>
-                    </thead>
+                <>
+                  <ul className="grid gap-3 p-4 lg:hidden">
+                    {conciliacoes.map((sessao) => (
+                      <li key={sessao?.id}>
+                        <SessaoCard sessao={sessao} clienteId={clienteIdEfetivo} />
+                      </li>
+                    ))}
+                  </ul>
 
-                    <tbody className="divide-y divide-zinc-100">
-                      {conciliacoes.map((sessao) => {
-                        const statusMeta = obterStatusConciliacaoMeta(sessao?.status);
+                  <div className="hidden overflow-x-auto lg:block">
+                    <table className="min-w-full divide-y divide-zinc-200 text-sm">
+                      <thead className="bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-600">
+                        <tr>
+                          <th className="px-4 py-3">Data</th>
+                          <th className="px-4 py-3">Status</th>
+                          <th className="px-4 py-3">Conciliadas / Total</th>
+                          <th className="px-4 py-3" />
+                        </tr>
+                      </thead>
 
-                        return (
+                      <tbody className="divide-y divide-zinc-100">
+                        {conciliacoes.map((sessao) => (
                           <tr key={sessao?.id}>
                             <td className="whitespace-nowrap px-4 py-3 text-zinc-700">
                               {formatarDataHora(sessao?.criado_em)}
                             </td>
                             <td className="whitespace-nowrap px-4 py-3">
-                              <span
-                                className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ring-1 ${statusMeta.classes}`}
-                              >
-                                {statusMeta.label}
-                              </span>
+                              <BadgeStatusSessao status={sessao?.status} />
                             </td>
                             <td className="whitespace-nowrap px-4 py-3 text-zinc-700">
                               {sessao?.total_conciliadas ?? 0} / {sessao?.total_transacoes ?? 0}
                             </td>
                             <td className="whitespace-nowrap px-4 py-3 text-right">
                               <Link
-                                href={`/dashboard/conciliacao/${sessao?.id}?clienteId=${encodeURIComponent(clienteIdEfetivo)}`}
+                                href={hrefSessao(sessao?.id, clienteIdEfetivo)}
                                 className="text-sm font-medium text-sky-700 hover:underline"
                               >
                                 Ver detalhes
                               </Link>
                             </td>
                           </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               ) : null}
             </section>
           </>
