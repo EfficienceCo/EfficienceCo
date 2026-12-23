@@ -238,6 +238,36 @@ async function preencherContrato(page: Page, participacao = '100') {
   await page.getByLabel('Objeto social').fill('Prestação de serviços de tecnologia.');
 }
 
+test.describe('Processos - etapas automáticas da folha (FRONT-PROC-1)', () => {
+  test('mostra as 3 etapas como automáticas, sem botão nem aviso de não suportada', async ({
+    page,
+  }) => {
+    const estado = criarEstadoApi();
+    estado.processo.tipo = 'folha_pagamento';
+    estado.processo.etapas = [
+      ['folha_planilha_recebida', 'Planilha da folha recebida'],
+      ['folha_calculada', 'Folha calculada (INSS, IRRF e FGTS)'],
+      ['folha_holerites_gerados', 'Holerites e relatório de fechamento gerados'],
+    ].map(([acao, descricao]) => ({
+      id: `etapa-${acao}`,
+      descricao,
+      tipo: 'automatizada',
+      acao,
+      status: 'pendente',
+      concluida: false,
+    }));
+    await prepararPagina(page, estado);
+
+    await expect(page.getByText(/não suportada/i)).toHaveCount(0);
+    for (const etapa of estado.processo.etapas) {
+      const item = etapaPorId(page, etapa.id);
+      await expect(item.getByText('Avança sozinha com o processamento da folha.')).toBeVisible();
+      await expect(item.getByRole('button')).toHaveCount(0);
+      await expect(item.getByRole('checkbox')).toHaveCount(0);
+    }
+  });
+});
+
 test.describe('Processos — etapas manuais e automatizadas', () => {
   test('renderiza checkbox apenas para etapa manual e formulário conforme a ação', async ({
     page,

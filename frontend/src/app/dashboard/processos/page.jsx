@@ -159,6 +159,13 @@ function obterAcaoEtapa(etapa) {
 
 // O contrato social é gravado dentro da árvore de pastas da empresa, então a
 // etapa só abre depois que "Criar estrutura de pastas" conclui (#488).
+// FOLHA-8: estas etapas avançam sozinhas com o processamento da folha; a tela não executa nem conclui.
+const ACOES_FOLHA_AUTOMATICAS = [
+  'folha_planilha_recebida',
+  'folha_calculada',
+  'folha_holerites_gerados',
+];
+
 const DEPENDENCIA_ETAPA = {
   gerar_contrato_social: 'criar_pastas',
 };
@@ -909,6 +916,36 @@ function EtapaAutomatizada({
             ? `Próximo passo: ${proximaEtapa}.`
             : 'Todas as etapas deste processo foram concluídas.'}
         </p>
+      </div>
+    );
+  }
+
+  if (ACOES_FOLHA_AUTOMATICAS.includes(acao)) {
+    return (
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-medium text-zinc-800">{titulo}</p>
+            <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-medium text-violet-700">
+              Automática
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-zinc-500">
+            Avança sozinha com o processamento da folha.{' '}
+            <a
+              href="/dashboard/folha/status"
+              className="underline underline-offset-2 hover:text-zinc-700"
+            >
+              Ver status da folha
+            </a>
+          </p>
+          {erro ? (
+            <p role="alert" className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+              {erro}
+            </p>
+          ) : null}
+        </div>
+        <span className="text-xs font-medium text-amber-700">Pendente</span>
       </div>
     );
   }
