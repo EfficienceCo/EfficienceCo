@@ -5,7 +5,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../../../context/AuthContext';
 import { listarClientes } from '../../../../services/clientes.service';
-import { baixarTemplateFolha, uploadFolha } from '../../../../services/folha.service';
+import {
+  baixarTemplateFolha,
+  listarProcessamentosFolha,
+  uploadFolha,
+} from '../../../../services/folha.service';
 
 const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
 const REGEX_MES_REFERENCIA = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -90,6 +94,19 @@ function arquivoEhXlsx(arquivo) {
   }
 
   return REGEX_ARQUIVO_XLSX.test(arquivo.name || '');
+}
+
+function formatarDataHora(valor) {
+  const data = new Date(valor);
+
+  return Number.isNaN(data.getTime())
+    ? ''
+    : new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(data);
+}
+
+function formatarCompetencia(mesReferencia) {
+  const [ano, mes] = String(mesReferencia).split('-');
+  return `${mes}/${ano}`;
 }
 
 function Spinner() {
@@ -196,6 +213,8 @@ export default function UploadFolhaPage() {
   const [sucessoUpload, setSucessoUpload] = useState('');
 
   const [isBaixandoTemplate, setIsBaixandoTemplate] = useState(false);
+  // Processamento mais recente (vigente) da competência escolhida, se já houver algum.
+  const [envioVigente, setEnvioVigente] = useState(null);
 
   const isAdminEfficience = user?.perfil === PERFIL_ADMIN_EFFICIENCE;
 
@@ -224,6 +243,33 @@ export default function UploadFolhaPage() {
       carregarClientes();
     }
   }, [carregarClientes, isAdminEfficience, isAuthenticated, isLoading]);
+
+  const clienteDaCompetencia = isAdminEfficience ? clienteId : user?.cliente_id;
+
+  useEffect(() => {
+    let cancelado = false;
+    setEnvioVigente(null);
+
+    if (!isAuthenticated || !clienteDaCompetencia || !REGEX_MES_REFERENCIA.test(mesReferencia)) {
+      return undefined;
+    }
+
+    listarProcessamentosFolha({
+      mesReferencia,
+      clienteId: isAdminEfficience ? clienteId : undefined,
+    })
+      .then((lista) => {
+        if (!cancelado) {
+          setEnvioVigente(lista.find((item) => item.vigente) || null);
+        }
+      })
+      // O aviso é só informativo: se a consulta falhar, o envio segue normalmente.
+      .catch(() => {});
+
+    return () => {
+      cancelado = true;
+    };
+  }, [clienteDaCompetencia, clienteId, isAdminEfficience, isAuthenticated, mesReferencia]);
 
   const clientesOrdenados = useMemo(
     () =>
@@ -340,7 +386,7 @@ export default function UploadFolhaPage() {
       const processamentoId = data?.processamento_id || data?.processamentoId || data?.id;
 
       if (!processamentoId) {
-        setSucessoUpload('Upload recebido, mas a API não retornou o processamento_id.');
+        setSucessoUpload('Upload recebido, mas não foi possível abrir o acompanhamento. Confira em "Status da folha".');
         return;
       }
 
@@ -430,7 +476,7 @@ export default function UploadFolhaPage() {
               <div>
                 <h2 className="text-base font-bold text-slate-900">Dados do envio</h2>
                 <p className="mt-0.5 text-sm text-slate-500">
-                  O arquivo deve seguir o modelo oficial e ter ate 10 MB.
+                  O arquivo deve seguir o modelo oficial e ter até 10 MB.
                 </p>
               </div>
             </div>
@@ -494,8 +540,24 @@ export default function UploadFolhaPage() {
             </label>
           </div>
 
+          {envioVigente ? (
+            <div
+              role="status"
+              className="mx-5 mt-4 flex gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+            >
+              <AlertIcon />
+              <p>
+                Já existe folha enviada para {formatarCompetencia(mesReferencia)}
+                {envioVigente.criado_em ? `, em ${formatarDataHora(envioVigente.criado_em)}` : ''}
+                {envioVigente.enviado_por_nome ? ` por ${envioVigente.enviado_por_nome}` : ''}. Um
+                novo envio cria outro processamento e ele passa a ser o vigente, o que a
+                Apuração do Simples usa.
+              </p>
+            </div>
+          ) : null}
+
           {arquivo ? (
-            <div className="mx-5 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
+            <div className="mx-5 mt-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
               <div className="flex items-center gap-3">
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-white text-sky-700 ring-1 ring-slate-200">
                   <FileIcon />
@@ -571,6 +633,10 @@ export default function UploadFolhaPage() {
           </p>
           <p className="mt-3 text-sm leading-6 text-slate-700">
             Se alguma coluna tiver sido removida ou renomeada, a tela mostra exatamente o que falta.
+          </p>
+          <p className="mt-3 text-sm leading-6 text-slate-700">
+            Sócio (categoria SOCIO): horas extras, faltas e vale-transporte são ignorados no
+            cálculo. O INSS é de 11% do pró-labore, até o teto.
           </p>
           <div className="mt-5 space-y-2 border-t border-slate-100 pt-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
