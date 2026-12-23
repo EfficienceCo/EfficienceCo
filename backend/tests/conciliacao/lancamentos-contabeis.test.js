@@ -43,7 +43,7 @@ describe("TEST-9: /lancamentos-contabeis", { timeout: 600_000 }, () => {
         assert.equal(resposta.status, 201, JSON.stringify(resposta.corpo));
         const esperado = {
           cliente_id: A.cliente.id, data_lancamento: "2026-11-05", valor: 1234.5, tipo: "credito",
-          descricao: "Venda de balcão", categoria: "vendas", conciliado: false,
+          descricao: "Venda de balcão", categoria: "vendas", conciliado: false, conta_debito_id: null, conta_credito_id: null,
         };
         const { id, criado_em: criadoEm, criado_por: _, ...devolvido } = resposta.corpo;
         assert.deepEqual(devolvido, esperado);
@@ -169,7 +169,7 @@ describe("TEST-9: /lancamentos-contabeis", { timeout: 600_000 }, () => {
         assert.deepEqual(datas, [...datas].sort().reverse(), quem.perfil);
         assert.deepEqual({ ...resposta.corpo[0], criado_em: undefined }, {
           id: A.lancamentoAberto(19), cliente_id: A.cliente.id, data_lancamento: "2026-10-20", valor: 200, tipo: "debito",
-          descricao: "Lançamento sintético a-0-19", categoria: "sintetica-680", conciliado: false, criado_em: undefined,
+          descricao: "Lançamento sintético a-0-19", categoria: "sintetica-680", conciliado: false, conta_debito_id: null, conta_credito_id: null, criado_em: undefined,
           criado_por: A.usuario(PERFIL.CLIENTE).id,
         }, quem.perfil);
         assert.deepEqual([resposta.corpo.at(-1).id, resposta.corpo.at(-1).conciliado], [A.lancamentoConcluido(0), true], quem.perfil);
@@ -244,7 +244,7 @@ describe("TEST-9: /lancamentos-contabeis", { timeout: 600_000 }, () => {
         const resposta = await alterar(quem, livre.id, { descricao: "  Ajustada  ", valor: "15.5", tipo: "debito", data_lancamento: "2026-11-06", categoria: "nova", cliente_id: B.cliente.id });
 
         assert.equal(resposta.status, 200, JSON.stringify(resposta.corpo));
-        const esperado = { id: livre.id, cliente_id: A.cliente.id, data_lancamento: "2026-11-06", valor: 15.5, tipo: "debito", descricao: "Ajustada", categoria: "nova", conciliado: false };
+        const esperado = { id: livre.id, cliente_id: A.cliente.id, data_lancamento: "2026-11-06", valor: 15.5, tipo: "debito", descricao: "Ajustada", categoria: "nova", conciliado: false, conta_debito_id: null, conta_credito_id: null };
         assert.deepEqual({ ...resposta.corpo, criado_em: undefined, criado_por: undefined }, { ...esperado, criado_em: undefined, criado_por: undefined });
         const gravado = await buscarLinha(banco, "lancamentos_contabeis", livre.id);
         assert.deepEqual({ ...gravado, valor: Number(gravado.valor), criado_em: undefined, criado_por: undefined }, { ...esperado, criado_em: undefined, criado_por: undefined });

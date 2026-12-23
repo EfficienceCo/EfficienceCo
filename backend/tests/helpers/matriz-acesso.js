@@ -115,6 +115,16 @@ export const MATRIZ = {
   "PATCH /lancamentos-contabeis/:id": jwt(TODOS),
   "DELETE /lancamentos-contabeis/:id": jwt(TODOS),
 
+  // --- balancete (#800): o funcionário (contador) fecha; reabrir competência é do dono ---
+  "GET /plano-contas": jwt(TODOS),
+  "POST /plano-contas": jwt(TODOS),
+  "POST /plano-contas/padrao": jwt(TODOS),
+  "POST /balancetes": jwt(TODOS),
+  "GET /balancetes": jwt(TODOS),
+  "GET /balancetes/:id": jwt(TODOS),
+  "GET /balancetes/:id/pdf": jwt(TODOS),
+  "POST /balancetes/:id/reabrir": jwt(ADMINS),
+
   // --- conciliações ---
   "POST /conciliacoes/extrato": jwt(TODOS),
   "GET /conciliacoes/extrato": jwt(TODOS),
