@@ -47,13 +47,18 @@ const STATUS_META = {
   },
 };
 
+// Sem resposta do servidor o axios devolve texto cru em inglês ("Network Error"); resposta
+// sem mensagem ("Request failed with status code 500") também. Nos dois casos a tela fala português.
 function obterMensagemErro(error, fallback = 'Não foi possível atualizar o processamento.') {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
+  const semResposta =
+    !error?.response &&
+    (Boolean(error?.request) || error?.code === 'ERR_NETWORK' || error?.code === 'ECONNABORTED');
+
+  if (semResposta) {
+    return 'Não foi possível falar com o servidor. Verifique sua conexão e tente novamente.';
+  }
+
+  return error?.response?.data?.erro || error?.response?.data?.message || fallback;
 }
 
 const REGEX_MARCAS_DIACRITICAS = /[̀-ͯ]/g;
@@ -888,8 +893,8 @@ function ProcessamentoCard({
 
   return (
     <article className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-40">
           <p
             className="truncate text-sm font-semibold text-slate-900"
             title={descreverEmpresas(processamento)}
@@ -980,10 +985,12 @@ function StatusFolhaContent() {
   const userId = user?.id || user?.email || '';
   const isAdminEfficience = user?.perfil === PERFIL_ADMIN_EFFICIENCE;
   const clienteIdUrl = searchParams.get('cliente_id') || '';
+  const semCliente = isAdminEfficience && !clienteIdUrl;
 
   const [processamentos, setProcessamentos] = useState([]);
   const [isAtualizando, setIsAtualizando] = useState(false);
   const [erroLista, setErroLista] = useState('');
+  const [erroServidor, setErroServidor] = useState('');
   const [ultimaAtualizacao, setUltimaAtualizacao] = useState('');
   const [baixandoArquivo, setBaixandoArquivo] = useState('');
   const [erroDownload, setErroDownload] = useState('');
@@ -1049,6 +1056,7 @@ function StatusFolhaContent() {
       const recebidos = lista
         .map((item) => normalizarProcessamento(item, { ultima_consulta_em: new Date().toISOString() }))
         .filter((item) => item && !idsNaoEncontradosRef.current.has(item.id));
+      setErroServidor('');
 
       setProcessamentos((valorAtual) => {
         // A listagem não traz o detalhe do erro nem o total esperado: não apagar o que já veio.
@@ -1064,7 +1072,7 @@ function StatusFolhaContent() {
         return mesclado;
       });
     } catch (error) {
-      setErroLista(obterMensagemErro(error, 'Não foi possível carregar a lista de processamentos.'));
+      setErroServidor(obterMensagemErro(error, 'Não foi possível carregar a lista de processamentos.'));
     } finally {
       setCarregandoLista(false);
     }
@@ -1360,9 +1368,9 @@ function StatusFolhaContent() {
         <p>Última atualização: {formatarDataHora(ultimaAtualizacao)}</p>
       </section>
 
-      {erroLista ? (
+      {erroLista || erroServidor ? (
         <section className="rounded-xl border border-rose-200 bg-rose-50 p-5 shadow-sm">
-          <p className="text-sm font-medium text-rose-800">{erroLista}</p>
+          <p className="text-sm font-medium text-rose-800">{erroLista || erroServidor}</p>
         </section>
       ) : null}
 
@@ -1391,16 +1399,20 @@ function StatusFolhaContent() {
         <section className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
           <p className="text-sm text-slate-500">Carregando processamentos...</p>
         </section>
-      ) : processamentos.length === 0 ? (
+      ) : processamentos.length === 0 && erroServidor ? null : processamentos.length === 0 ? (
         <section className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-md bg-sky-50 text-sky-700 ring-1 ring-sky-100">
             <PlusIcon />
           </div>
           <p className="mt-4 text-sm font-semibold text-slate-900">
-            Nenhum processamento de folha encontrado.
+            {semCliente
+              ? 'Selecione um cliente para ver a folha.'
+              : 'Nenhum processamento de folha encontrado.'}
           </p>
           <p className="mt-1 text-sm text-slate-500">
-            Assim que uma planilha for enviada, o status dela aparece aqui.
+            {semCliente
+              ? 'Escolha o cliente em “Novo upload”: depois do envio, o status abre com a folha dele.'
+              : 'Assim que uma planilha for enviada, o status dela aparece aqui.'}
           </p>
         </section>
       ) : (
