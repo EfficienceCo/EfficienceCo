@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../../../context/AuthContext';
 import {
   baixarArquivoFolha,
+  listarProcessamentosFolha,
   obterProcessamentoFolha,
   tentarNovamenteGerarSaidaFolha,
 } from '../../../../services/folha.service';
@@ -15,6 +16,7 @@ const STORAGE_KEY = 'efficience:folha:processamentos';
 const POLLING_INTERVAL_MS = 5000;
 const LIMITE_PROCESSAMENTOS = 25;
 
+const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
 const REGEX_MES_REFERENCIA = /^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/;
 const BUTTON_PRIMARY_CLASSES =
   'inline-flex items-center justify-center gap-2 rounded-md border border-sky-400 bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-60';
@@ -38,15 +40,25 @@ const STATUS_META = {
     label: 'Erro',
     classes: 'bg-rose-100 text-rose-800 ring-rose-200',
   },
+  // Cálculo pronto, mas a geração dos PDFs falhou: um estado só, nunca "Concluído" verde.
+  concluido_com_falha: {
+    label: 'Concluído com falha nos arquivos',
+    classes: 'bg-rose-100 text-rose-800 ring-rose-200',
+  },
 };
 
+// Sem resposta do servidor o axios devolve texto cru em inglês ("Network Error"); resposta
+// sem mensagem ("Request failed with status code 500") também. Nos dois casos a tela fala português.
 function obterMensagemErro(error, fallback = 'Não foi possível atualizar o processamento.') {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
+  const semResposta =
+    !error?.response &&
+    (Boolean(error?.request) || error?.code === 'ERR_NETWORK' || error?.code === 'ECONNABORTED');
+
+  if (semResposta) {
+    return 'Não foi possível falar com o servidor. Verifique sua conexão e tente novamente.';
+  }
+
+  return error?.response?.data?.erro || error?.response?.data?.message || fallback;
 }
 
 const REGEX_MARCAS_DIACRITICAS = /[̀-ͯ]/g;
@@ -84,6 +96,10 @@ function normalizarStatus(valor) {
 }
 
 function obterStatusMeta(status) {
+  if (STATUS_META[status]) {
+    return STATUS_META[status];
+  }
+
   const chave = normalizarStatus(status) || 'pendente';
   return STATUS_META[chave] || {
     label: chave,
@@ -91,9 +107,75 @@ function obterStatusMeta(status) {
   };
 }
 
-function statusEmAndamento(status) {
-  const statusNormalizado = normalizarStatus(status);
-  return !statusNormalizado || statusNormalizado === 'pendente' || statusNormalizado === 'processando';
+// Status que a tela mostra. "Concluído" só vale com a geração dos arquivos terminada e
+// todos os arquivos esperados disponíveis (#743); falha na geração vira um estado único.
+function obterStatusEfetivo(processamento) {
+  const status = normalizarStatus(processamento.status) || 'pendente';
+
+  // A API devolve status 'erro' com saida_status 'erro' quando só a geração dos PDFs falhou (#759).
+  if (processamento.saida_status === 'erro' && ['erro', 'concluido'].includes(status)) {
+    return 'concluido_com_falha';
+  }
+
+  if (status !== 'concluido') {
+    return status;
+  }
+
+  const esperado = processamento.total_arquivos_esperado;
+  const faltamArquivos =
+    Number.isFinite(esperado) && (processamento.arquivos?.length || 0) < esperado;
+
+  return processamento.saida_status === 'pendente' || faltamArquivos ? 'processando' : 'concluido';
+}
+
+// Empresa(s) da planilha, tiradas dos arquivos gerados; antes disso ainda não se sabe.
+function descreverEmpresas(processamento) {
+  const empresas = [
+    ...new Set((processamento.arquivos || []).map((arquivo) => arquivo.empresa).filter(Boolean)),
+  ];
+
+  if (empresas.length) {
+    return empresas.join(', ');
+  }
+
+  return normalizarStatus(processamento.status) === 'erro' ? '-' : 'Empresas após o cálculo';
+}
+
+function obterCompetencia(processamento) {
+  return String(processamento.mes_referencia || '').slice(0, 7);
+}
+
+function descreverArquivosGerados(processamento) {
+  const total = processamento.arquivos?.length || 0;
+  const esperado = processamento.total_arquivos_esperado;
+
+  if (Number.isFinite(esperado) && total < esperado) {
+    return `${total} de ${esperado} arquivos gerados`;
+  }
+
+  if (!total) {
+    return '';
+  }
+
+  return `${total} arquivo${total > 1 ? 's' : ''} gerado${total > 1 ? 's' : ''}`;
+}
+
+function normalizarErrosPlanilha(valor) {
+  if (!Array.isArray(valor)) {
+    return [];
+  }
+
+  return valor
+    .filter((erro) => erro && typeof erro === 'object')
+    .map((erro) => {
+      const linha = Number(erro.linha);
+      const motivos = Array.isArray(erro.motivos) ? erro.motivos : [erro.motivos];
+
+      return {
+        linha: erro.linha !== null && Number.isFinite(linha) ? linha : null,
+        motivos: motivos.filter(Boolean).map(String),
+      };
+    });
 }
 
 function normalizarMesReferencia(valor) {
@@ -476,13 +558,24 @@ function normalizarProcessamento(payload, fallback = {}) {
       '',
     ultima_consulta_em: fallback.ultima_consulta_em || new Date().toISOString(),
     erro_consulta: fallback.erro_consulta || '',
+    // Só a listagem do servidor informa o vigente da competência; o GET por id não traz.
+    vigente: typeof processamento?.vigente === 'boolean' ? processamento.vigente : null,
+    enviado_por_nome: processamento?.enviado_por_nome || fallback.enviado_por_nome || '',
+    erros_planilha: normalizarErrosPlanilha(
+      processamento?.erros_planilha ?? fallback.erros_planilha,
+    ),
+    total_arquivos_esperado: Number.isFinite(Number(processamento?.total_arquivos_esperado))
+      && processamento?.total_arquivos_esperado !== null
+      ? Number(processamento.total_arquivos_esperado)
+      : fallback.total_arquivos_esperado ?? null,
     arquivos: normalizarArquivos(processamento),
   };
 }
 
 function compararProcessamentos(a, b) {
-  const dataA = new Date(a.atualizado_em || a.criado_em || `${a.mes_referencia || '1900-01'}-01`);
-  const dataB = new Date(b.atualizado_em || b.criado_em || `${b.mes_referencia || '1900-01'}-01`);
+  // Data do envio primeiro: atualizado_em é a hora da consulta e embaralharia a ordem.
+  const dataA = new Date(a.criado_em || a.atualizado_em || `${a.mes_referencia || '1900-01'}-01`);
+  const dataB = new Date(b.criado_em || b.atualizado_em || `${b.mes_referencia || '1900-01'}-01`);
   return dataB.getTime() - dataA.getTime();
 }
 
@@ -508,6 +601,12 @@ function mesclarProcessamento(atual, novo) {
     status: novo.status || atual.status,
     motivo_erro: consultaFalhou ? atual.motivo_erro : novo.motivo_erro,
     saida_status: consultaFalhou ? atual.saida_status : novo.saida_status,
+    vigente: novo.vigente ?? atual.vigente ?? null,
+    enviado_por_nome: novo.enviado_por_nome || atual.enviado_por_nome || '',
+    erros_planilha: consultaFalhou ? atual.erros_planilha : novo.erros_planilha,
+    total_arquivos_esperado: consultaFalhou
+      ? atual.total_arquivos_esperado
+      : novo.total_arquivos_esperado,
     criado_em: novo.criado_em || atual.criado_em,
     atualizado_em: novo.atualizado_em || atual.atualizado_em,
     arquivos: novo.arquivos?.length ? novo.arquivos : atual.arquivos || [],
@@ -563,7 +662,10 @@ function salvarProcessamentos(userId, processamentos) {
     return;
   }
 
-  const dadosPersistidos = processamentos.map(({ erro_consulta, ...processamento }) => processamento);
+  // erros_planilha pode citar CPF digitado na planilha: não vai para o localStorage (LGPD).
+  const dadosPersistidos = processamentos.map(
+    ({ erro_consulta, erros_planilha, vigente, ...processamento }) => processamento,
+  );
 
   try {
     window.localStorage.setItem(chaveArmazenamento(userId), JSON.stringify(dadosPersistidos));
@@ -655,19 +757,62 @@ function PlusIcon() {
 }
 
 function StatusDot({ status }) {
-  const statusNormalizado = normalizarStatus(status) || 'pendente';
   const classes = {
     pendente: 'bg-amber-500',
     processando: 'bg-sky-500',
     concluido: 'bg-emerald-500',
     erro: 'bg-rose-500',
+    concluido_com_falha: 'bg-rose-500',
   };
+  const statusNormalizado = classes[status] ? status : normalizarStatus(status) || 'pendente';
 
   return (
     <span
       aria-hidden="true"
       className={`h-2 w-2 rounded-full ${classes[statusNormalizado] || 'bg-slate-500'}`}
     />
+  );
+}
+
+// Só marca quando a competência tem mais de um envio: qual vale é o que importa ali.
+function SeloVigencia({ processamento, competenciasRepetidas }) {
+  if (!competenciasRepetidas.has(obterCompetencia(processamento))) {
+    return null;
+  }
+
+  if (processamento.vigente === true) {
+    return (
+      <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
+        Vigente
+      </span>
+    );
+  }
+
+  if (processamento.vigente === false) {
+    return (
+      <span className="inline-flex shrink-0 items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-200">
+        Substituído por envio mais recente
+      </span>
+    );
+  }
+
+  return null;
+}
+
+function ErrosPlanilha({ erros }) {
+  if (!erros?.length) {
+    return null;
+  }
+
+  return (
+    <ul className="mt-2 space-y-1 text-sm text-rose-800">
+      {erros.map((erro, indice) => (
+        <li key={`${erro.linha ?? 'planilha'}-${indice}`}>
+          <span className="font-semibold">{erro.linha ? `Linha ${erro.linha}: ` : 'Planilha: '}</span>
+          {erro.motivos.join('; ')}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -728,24 +873,48 @@ function ReferenciaProcessamento({ processamento, className = '' }) {
   );
 }
 
-function ProcessamentoCard({ processamento, baixandoArquivo, onBaixar, tentandoNovamente, onTentarNovamente }) {
-  const statusMeta = obterStatusMeta(processamento.status);
-  const statusNormalizado = normalizarStatus(processamento.status) || 'pendente';
+function ProcessamentoCard({
+  processamento,
+  competenciasRepetidas,
+  baixandoArquivo,
+  onBaixar,
+  tentandoNovamente,
+  onTentarNovamente,
+}) {
+  const statusNormalizado = obterStatusEfetivo(processamento);
+  const statusMeta = obterStatusMeta(statusNormalizado);
   const saidaComErro = processamento.saida_status === 'erro';
-  const mostrarMotivoErro = (statusNormalizado === 'erro' || saidaComErro) && Boolean(processamento.motivo_erro);
+  const mostrarMotivoErro =
+    (statusNormalizado === 'erro' || saidaComErro) &&
+    Boolean(processamento.motivo_erro || processamento.erros_planilha?.length);
   const estaTentandoNovamente = tentandoNovamente === processamento.id;
-  const arquivosDisponiveis = statusNormalizado === 'concluido' ? processamento.arquivos : [];
+  const baixavel = statusNormalizado === 'concluido';
+  const arquivosDisponiveis = baixavel ? processamento.arquivos : [];
 
   return (
-    <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-slate-900">
-            {processamento.cliente_nome || 'Empresa não informada'}
+    <article className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-40">
+          <p
+            className="truncate text-sm font-semibold text-slate-900"
+            title={descreverEmpresas(processamento)}
+          >
+            {descreverEmpresas(processamento)}
           </p>
-          <p className="mt-0.5 text-sm font-semibold text-slate-700">
-            {formatarMesReferencia(processamento.mes_referencia)}
-          </p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold text-slate-700">
+              {formatarMesReferencia(processamento.mes_referencia)}
+            </p>
+            <SeloVigencia
+              processamento={processamento}
+              competenciasRepetidas={competenciasRepetidas}
+            />
+          </div>
+          {processamento.enviado_por_nome ? (
+            <p className="mt-0.5 truncate text-xs text-slate-500">
+              Enviado por {processamento.enviado_por_nome}
+            </p>
+          ) : null}
         </div>
         <span
           className={`inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ring-1 ${statusMeta.classes}`}
@@ -758,14 +927,15 @@ function ProcessamentoCard({ processamento, baixandoArquivo, onBaixar, tentandoN
 
       <ReferenciaProcessamento processamento={processamento} className="mt-3" />
 
-      {saidaComErro ? (
+      {saidaComErro && statusNormalizado !== 'concluido_com_falha' ? (
         <p className="mt-3 text-sm font-semibold text-rose-800">Falha ao gerar arquivos</p>
       ) : null}
 
       {mostrarMotivoErro ? (
-        <p className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
-          {processamento.motivo_erro}
-        </p>
+        <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+          {processamento.motivo_erro ? <p>{processamento.motivo_erro}</p> : null}
+          <ErrosPlanilha erros={processamento.erros_planilha} />
+        </div>
       ) : processamento.erro_consulta ? (
         <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
           {processamento.erro_consulta}
@@ -787,7 +957,7 @@ function ProcessamentoCard({ processamento, baixandoArquivo, onBaixar, tentandoN
       <div className="mt-3 border-t border-slate-100 pt-3">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Arquivos</p>
         <div className="mt-2">
-          {statusNormalizado === 'concluido' ? (
+          {baixavel ? (
             <ArquivosDownload
               processamentoId={processamento.id}
               arquivos={arquivosDisponiveis}
@@ -813,15 +983,23 @@ function StatusFolhaContent() {
   const parametrosUrl = searchParams.toString();
   const { isAuthenticated, isLoading, user } = useAuth();
   const userId = user?.id || user?.email || '';
+  const isAdminEfficience = user?.perfil === PERFIL_ADMIN_EFFICIENCE;
+  const clienteIdUrl = searchParams.get('cliente_id') || '';
+  const semCliente = isAdminEfficience && !clienteIdUrl;
 
   const [processamentos, setProcessamentos] = useState([]);
   const [isAtualizando, setIsAtualizando] = useState(false);
   const [erroLista, setErroLista] = useState('');
+  const [erroServidor, setErroServidor] = useState('');
   const [ultimaAtualizacao, setUltimaAtualizacao] = useState('');
   const [baixandoArquivo, setBaixandoArquivo] = useState('');
   const [erroDownload, setErroDownload] = useState('');
   const [tentandoNovamente, setTentandoNovamente] = useState('');
   const [erroTentarNovamente, setErroTentarNovamente] = useState('');
+  const [naoEncontrado, setNaoEncontrado] = useState(false);
+  const [carregandoLista, setCarregandoLista] = useState(true);
+  // Ids que o servidor respondeu 404: não voltam para a lista nem entram no polling.
+  const idsNaoEncontradosRef = useRef(new Set());
 
   const processamentoDaUrl = useMemo(() => {
     const params = new URLSearchParams(parametrosUrl);
@@ -843,7 +1021,12 @@ function StatusFolhaContent() {
   }, [isLoading, userId]);
 
   useEffect(() => {
-    if (!processamentoDaUrl || !userId) {
+    setNaoEncontrado(false);
+    idsNaoEncontradosRef.current.clear();
+  }, [processamentoDaUrl?.id]);
+
+  useEffect(() => {
+    if (!processamentoDaUrl || !userId || idsNaoEncontradosRef.current.has(processamentoDaUrl.id)) {
       return;
     }
 
@@ -854,13 +1037,74 @@ function StatusFolhaContent() {
     });
   }, [processamentoDaUrl, userId]);
 
+  // A lista vem do servidor (escritório inteiro, inclusive envios do agente e de colegas);
+  // o localStorage só guarda o que a tela já conhecia. Admin da Efficience precisa do cliente.
+  const carregarListaServidor = useCallback(async () => {
+    if (!isAuthenticated || !userId) {
+      return;
+    }
+
+    if (isAdminEfficience && !clienteIdUrl) {
+      setCarregandoLista(false);
+      return;
+    }
+
+    try {
+      const lista = await listarProcessamentosFolha({
+        clienteId: isAdminEfficience ? clienteIdUrl : undefined,
+      });
+      const recebidos = lista
+        .map((item) => normalizarProcessamento(item, { ultima_consulta_em: new Date().toISOString() }))
+        .filter((item) => item && !idsNaoEncontradosRef.current.has(item.id));
+      setErroServidor('');
+
+      setProcessamentos((valorAtual) => {
+        // A listagem não traz o detalhe do erro nem o total esperado: não apagar o que já veio.
+        const naTela = new Map(valorAtual.map((item) => [String(item.id), item]));
+        const completos = recebidos.map((item) => {
+          const atual = naTela.get(item.id);
+          if (!atual) return item;
+          const { motivo_erro, erros_planilha, total_arquivos_esperado } = atual;
+          return { ...item, motivo_erro, erros_planilha, total_arquivos_esperado };
+        });
+        const mesclado = mesclarProcessamentos(valorAtual, completos);
+        salvarProcessamentos(userId, mesclado);
+        return mesclado;
+      });
+    } catch (error) {
+      setErroServidor(obterMensagemErro(error, 'Não foi possível carregar a lista de processamentos.'));
+    } finally {
+      setCarregandoLista(false);
+    }
+  }, [clienteIdUrl, isAdminEfficience, isAuthenticated, userId]);
+
+  useEffect(() => {
+    if (!isLoading) {
+      carregarListaServidor();
+    }
+  }, [carregarListaServidor, isLoading]);
+
+  const competenciasRepetidas = useMemo(() => {
+    const contagem = new Map();
+
+    processamentos.forEach((processamento) => {
+      const competencia = obterCompetencia(processamento);
+      contagem.set(competencia, (contagem.get(competencia) || 0) + 1);
+    });
+
+    return new Set([...contagem].filter(([, total]) => total > 1).map(([competencia]) => competencia));
+  }, [processamentos]);
+
   const idsChave = useMemo(
     () => processamentos.map((processamento) => processamento.id).join('|'),
     [processamentos],
   );
 
   const temProcessamentosEmAndamento = useMemo(
-    () => processamentos.some((processamento) => statusEmAndamento(processamento.status)),
+    () =>
+      processamentos.some((processamento) =>
+        ['pendente', 'processando'].includes(obterStatusEfetivo(processamento)),
+      ),
     [processamentos],
   );
 
@@ -873,7 +1117,9 @@ function StatusFolhaContent() {
     };
 
     processamentos.forEach((processamento) => {
-      const status = normalizarStatus(processamento.status) || 'pendente';
+      const efetivo = obterStatusEfetivo(processamento);
+      // Concluído com falha nos arquivos ainda pede ação: conta como pendência.
+      const status = efetivo === 'concluido_com_falha' ? 'pendente' : efetivo;
       if (totais[status] === undefined) {
         return;
       }
@@ -913,6 +1159,8 @@ function StatusFolhaContent() {
             } catch (error) {
               return {
                 ok: false,
+                id,
+                naoEncontrado: error?.response?.status === 404,
                 erro: obterMensagemErro(error),
                 processamento: normalizarProcessamento(
                   { id, processamento_id: id },
@@ -927,20 +1175,33 @@ function StatusFolhaContent() {
           }),
         );
 
-        const processamentosAtualizados = resultados
+        const idsNaoEncontrados = resultados
+          .filter((resultado) => resultado.naoEncontrado)
+          .map((resultado) => String(resultado.id));
+        idsNaoEncontrados.forEach((id) => idsNaoEncontradosRef.current.add(id));
+
+        const consultados = resultados.filter((resultado) => !resultado.naoEncontrado);
+        const processamentosAtualizados = consultados
           .map((resultado) => resultado.processamento)
           .filter(Boolean);
 
         setProcessamentos((valorAtual) => {
-          const mesclado = mesclarProcessamentos(valorAtual, processamentosAtualizados);
+          const restantes = valorAtual.filter(
+            (processamento) => !idsNaoEncontrados.includes(String(processamento.id)),
+          );
+          const mesclado = mesclarProcessamentos(restantes, processamentosAtualizados);
           salvarProcessamentos(userId, mesclado);
           return mesclado;
         });
 
+        if (idsNaoEncontrados.length > 0) {
+          setNaoEncontrado(true);
+        }
+
         setUltimaAtualizacao(consultadoEm);
 
-        const falhas = resultados.filter((resultado) => !resultado.ok);
-        if (falhas.length === resultados.length && falhas.length > 0) {
+        const falhas = consultados.filter((resultado) => !resultado.ok);
+        if (falhas.length === consultados.length && falhas.length > 0) {
           setErroLista(falhas[0].erro);
         } else if (falhas.length > 0) {
           setErroLista('Alguns processamentos não puderam ser atualizados agora.');
@@ -1046,8 +1307,11 @@ function StatusFolhaContent() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => carregarProcessamentos()}
-            disabled={processamentos.length === 0 || isAtualizando}
+            onClick={() => {
+              carregarListaServidor();
+              carregarProcessamentos();
+            }}
+            disabled={isAtualizando || carregandoLista}
             className={BUTTON_SECONDARY_CLASSES}
           >
             {isAtualizando ? <Spinner /> : <RefreshIcon />}
@@ -1104,9 +1368,18 @@ function StatusFolhaContent() {
         <p>Última atualização: {formatarDataHora(ultimaAtualizacao)}</p>
       </section>
 
-      {erroLista ? (
+      {erroLista || erroServidor ? (
         <section className="rounded-xl border border-rose-200 bg-rose-50 p-5 shadow-sm">
-          <p className="text-sm font-medium text-rose-800">{erroLista}</p>
+          <p className="text-sm font-medium text-rose-800">{erroLista || erroServidor}</p>
+        </section>
+      ) : null}
+
+      {naoEncontrado ? (
+        <section role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-5 shadow-sm">
+          <p className="text-sm font-medium text-rose-800">
+            Processamento não encontrado. Confira o link ou envie a planilha novamente em &quot;Novo
+            upload&quot;.
+          </p>
         </section>
       ) : null}
 
@@ -1122,25 +1395,34 @@ function StatusFolhaContent() {
         </section>
       ) : null}
 
-      {processamentos.length === 0 ? (
+      {processamentos.length === 0 && carregandoLista ? (
+        <section className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <p className="text-sm text-slate-500">Carregando processamentos...</p>
+        </section>
+      ) : processamentos.length === 0 && erroServidor ? null : processamentos.length === 0 ? (
         <section className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-md bg-sky-50 text-sky-700 ring-1 ring-sky-100">
             <PlusIcon />
           </div>
           <p className="mt-4 text-sm font-semibold text-slate-900">
-            Nenhum processamento de folha encontrado.
+            {semCliente
+              ? 'Selecione um cliente para ver a folha.'
+              : 'Nenhum processamento de folha encontrado.'}
           </p>
           <p className="mt-1 text-sm text-slate-500">
-            Assim que uma planilha for enviada, o status dela aparece aqui.
+            {semCliente
+              ? 'Escolha o cliente em “Novo upload”: depois do envio, o status abre com a folha dele.'
+              : 'Assim que uma planilha for enviada, o status dela aparece aqui.'}
           </p>
         </section>
       ) : (
         <>
-          <section className="grid gap-3 lg:hidden">
+          <section className="grid grid-cols-1 gap-3 lg:hidden">
             {processamentos.map((processamento) => (
               <ProcessamentoCard
                 key={processamento.id}
                 processamento={processamento}
+                competenciasRepetidas={competenciasRepetidas}
                 baixandoArquivo={baixandoArquivo}
                 onBaixar={handleBaixarArquivo}
                 tentandoNovamente={tentandoNovamente}
@@ -1176,36 +1458,46 @@ function StatusFolhaContent() {
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
                 {processamentos.map((processamento) => {
-                  const statusMeta = obterStatusMeta(processamento.status);
-                  const statusNormalizado = normalizarStatus(processamento.status) || 'pendente';
+                  const statusNormalizado = obterStatusEfetivo(processamento);
+                  const statusMeta = obterStatusMeta(statusNormalizado);
                   // saida_status pode acusar falha mesmo com status "concluido" — o
                   // cálculo terminou, mas a geração dos PDFs falhou (#440). Sem checar
                   // saida_status aqui, essa falha fica invisível atrás do badge verde.
                   const saidaComErro = processamento.saida_status === 'erro';
                   const mostrarMotivoErro =
                     (statusNormalizado === 'erro' || saidaComErro) &&
-                    Boolean(processamento.motivo_erro);
-                  // Não gatear por saidaComErro aqui: a geração é idempotente por item
-                  // (folha.controller.js pula holerite/relatório já gerado), então uma
-                  // falha parcial pode conviver com arquivos já gerados com sucesso —
-                  // escondê-los tornaria download indisponível pra algo que já existe.
-                  const arquivosDisponiveis =
-                    statusNormalizado === 'concluido' ? processamento.arquivos : [];
+                    Boolean(processamento.motivo_erro || processamento.erros_planilha?.length);
+                  const baixavel = statusNormalizado === 'concluido';
+                  const arquivosDisponiveis = baixavel ? processamento.arquivos : [];
                   const estaTentandoNovamente = tentandoNovamente === processamento.id;
 
                   return (
                     <tr key={processamento.id} className="align-top transition hover:bg-slate-50">
                       <td className="px-4 py-4">
-                        <p className="max-w-xs text-sm font-semibold text-slate-900">
-                          {processamento.cliente_nome || 'Empresa não informada'}
+                        <p
+                          className="max-w-xs truncate text-sm font-semibold text-slate-900"
+                          title={descreverEmpresas(processamento)}
+                        >
+                          {descreverEmpresas(processamento)}
                         </p>
+                        {processamento.enviado_por_nome ? (
+                          <p className="mt-0.5 max-w-xs truncate text-xs text-slate-500">
+                            Enviado por {processamento.enviado_por_nome}
+                          </p>
+                        ) : null}
                         <ReferenciaProcessamento
                           processamento={processamento}
                           className="mt-1 max-w-xs"
                         />
                       </td>
                       <td className="px-4 py-4 text-sm font-semibold text-slate-700">
-                        {formatarMesReferencia(processamento.mes_referencia)}
+                        <div className="flex flex-col items-start gap-1.5">
+                          {formatarMesReferencia(processamento.mes_referencia)}
+                          <SeloVigencia
+                            processamento={processamento}
+                            competenciasRepetidas={competenciasRepetidas}
+                          />
+                        </div>
                       </td>
                       <td className="px-4 py-4">
                         <span
@@ -1215,27 +1507,26 @@ function StatusFolhaContent() {
                           <StatusDot status={statusNormalizado} />
                           {statusMeta.label}
                         </span>
-                        {saidaComErro ? (
+                        {saidaComErro && statusNormalizado !== 'concluido_com_falha' ? (
                           <p className="mt-2">
                             <span className="inline-flex items-center gap-2 rounded-full bg-rose-100 px-3 py-1 text-xs font-semibold text-rose-800 ring-1 ring-rose-200">
                               Falha ao gerar arquivos
                             </span>
                           </p>
                         ) : null}
-                        {processamento.arquivos?.length ? (
+                        {descreverArquivosGerados(processamento) ? (
                           <p className="mt-2 text-xs text-slate-500">
-                            {processamento.arquivos.length} arquivo
-                            {processamento.arquivos.length > 1 ? 's' : ''} gerado
-                            {processamento.arquivos.length > 1 ? 's' : ''}
+                            {descreverArquivosGerados(processamento)}
                           </p>
                         ) : null}
                       </td>
                       <td className="max-w-sm px-4 py-4">
                         {mostrarMotivoErro ? (
                           <div className="space-y-2">
-                            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
-                              {processamento.motivo_erro}
-                            </p>
+                            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                              {processamento.motivo_erro ? <p>{processamento.motivo_erro}</p> : null}
+                              <ErrosPlanilha erros={processamento.erros_planilha} />
+                            </div>
                             {saidaComErro ? (
                               <button
                                 type="button"
@@ -1257,7 +1548,7 @@ function StatusFolhaContent() {
                         )}
                       </td>
                       <td className="max-w-xs px-4 py-4">
-                        {statusNormalizado === 'concluido' ? (
+                        {baixavel ? (
                           <ArquivosDownload
                             processamentoId={processamento.id}
                             arquivos={arquivosDisponiveis}

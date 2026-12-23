@@ -255,6 +255,17 @@ describe("POST /conciliacoes/extrato", () => {
     assert.deepEqual(await chaves("237", "123456"), ["237", "123456"]);
   });
 
+  // FRONT-CONC-3 (#772): o card do extrato usa a resposta do upload; mostrava "0237".
+  it("a resposta traz o código e o nome do banco e a conta com os últimos dígitos (#772)", async () => {
+    enfileirarUploadSemDuplicatas();
+    const { res } = await subirEspiando(ofxValido({ bankid: "0237", acctid: "98765-4" }));
+
+    assert.equal(res.statusCode, 201);
+    assert.equal(res.body.banco, "0237");
+    assert.equal(res.body.banco_nome, "Bradesco");
+    assert.equal(res.body.conta, "7654");
+  });
+
   it("TRNAMT que arredonda para 0.00 é ignorado como valor zero, e o valor gravado é o arredondado (#692)", async () => {
     enfileirarUploadSemDuplicatas();
     const ofx = ofxValido({
@@ -365,9 +376,95 @@ describe("POST /conciliacoes/extrato", () => {
       assert.equal(res.statusCode, 400, `body ${JSON.stringify(body)} deu ${res.statusCode}`);
       assert.deepEqual(Object.keys(res.body.campos).sort(), campos, `campos de ${JSON.stringify(body)}`);
       if (gravaExtrato) {
-        assert.match(res.body.erro, /mes\/ano informados não correspondem às datas do extrato \(período do arquivo: 7\/2026\)/);
+        const selecionado = body.mes === "4" ? "Abril/2024" : "Junho/2026";
+        assert.equal(
+          res.body.erro,
+          `Este extrato é de Julho/2026, mas o período selecionado é ${selecionado}. ` +
+            "Mude o período para Julho/2026 e envie o arquivo de novo.",
+        );
+        // FRONT-CONC-1 (#770): a tela usa o período estruturado para o atalho "Ir para Julho/2026".
+        assert.deepEqual(res.body.periodo_arquivo, { mes: 7, ano: 2026 });
+      } else {
+        assert.equal(res.body.periodo_arquivo, undefined, `campo inválido não tem período do arquivo (${JSON.stringify(body)})`);
       }
     }
+  });
+
+  // FRONT-CONC-1 (#770): arquivo de um ano que o upload recusa não vira atalho
+  // para um período em que o reenvio também seria recusado.
+  it("400 de período sem periodo_arquivo quando o arquivo é de antes de 2020 (#770)", async () => {
+    queue("extratos_bancarios", "single", { data: { id: EXTRATO_ID, cliente_id: CLIENTE_A }, error: null });
+    queue("extratos_bancarios", "await", { data: null, error: null });
+
+    const res = criarResposta();
+    const ofx2019 = ofxValido({
+      transacoes: [{ fitid: "V1", dtposted: "20190705", trnamt: "-10.00", memo: "ANTIGO", trntype: "DEBIT" }],
+    });
+    await criarConciliacaoExtrato(
+      reqUpload({ body: { mes: "7", ano: "2026" }, file: { buffer: Buffer.from(ofx2019), originalname: "extrato.ofx" } }),
+      res,
+    );
+
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.periodo_arquivo, undefined);
+    assert.equal(
+      res.body.erro,
+      "Este extrato é de Julho/2019, mas o período selecionado é Julho/2026. Só são aceitos extratos a partir de 2020.",
+    );
+  });
+
+  it("400 de período em arquivo de mais de um mês lista os meses e o critério em português (#770)", async () => {
+    queue("extratos_bancarios", "single", { data: { id: EXTRATO_ID, cliente_id: CLIENTE_A }, error: null });
+    queue("extratos_bancarios", "await", { data: null, error: null });
+
+    const res = criarResposta();
+    const ofxDoisMeses = ofxValido({
+      transacoes: [
+        { fitid: "M1", dtposted: "20260630", trnamt: "-10.00", memo: "A", trntype: "DEBIT" },
+        { fitid: "M2", dtposted: "20260701", trnamt: "-11.00", memo: "B", trntype: "DEBIT" },
+        { fitid: "M3", dtposted: "20260702", trnamt: "-12.00", memo: "C", trntype: "DEBIT" },
+      ],
+    });
+    await criarConciliacaoExtrato(
+      reqUpload({ body: { mes: "6", ano: "2026" }, file: { buffer: Buffer.from(ofxDoisMeses), originalname: "extrato.ofx" } }),
+      res,
+    );
+
+    assert.equal(res.statusCode, 400);
+    assert.equal(
+      res.body.erro,
+      "Este extrato é de Julho/2026, mas o período selecionado é Junho/2026. " +
+        "O arquivo tem transações de mais de um mês (Junho/2026: 1, Julho/2026: 2) e vale o mês com mais transações. " +
+        "Mude o período para Julho/2026 e envie o arquivo de novo.",
+    );
+    assert.deepEqual(res.body.periodo_arquivo, { mes: 7, ano: 2026 });
+  });
+
+  // FRONT-CONC-1 (#770): a tela mostra `erro`. Antes vinha "Arquivo OFX inválido ou
+  // malformado" para tudo, e o motivo (em nome de tag do OFX) ficava só no `detalhe`.
+  it("422 traz o motivo em português no erro e mantém o técnico no detalhe (#770)", async () => {
+    queue("extratos_bancarios", "single", { data: { id: EXTRATO_ID, cliente_id: CLIENTE_A }, error: null });
+    queue("extratos_bancarios", "await", { data: null, error: null });
+
+    const res = criarResposta();
+    const ofxDataImpossivel = ofxValido({
+      transacoes: [
+        { fitid: "D1", dtposted: "20260705", trnamt: "-10.00", memo: "OK", trntype: "DEBIT" },
+        { fitid: "D2", dtposted: "20260230", trnamt: "-10.00", memo: "DATA", trntype: "DEBIT" },
+      ],
+    });
+    await criarConciliacaoExtrato(
+      reqUpload({ file: { buffer: Buffer.from(ofxDataImpossivel), originalname: "extrato.ofx" } }),
+      res,
+    );
+
+    assert.equal(res.statusCode, 422);
+    assert.equal(
+      res.body.erro,
+      "A 2ª transação do arquivo tem uma data que não existe no calendário (30/02/2026). " +
+        "Exporte o extrato de novo pelo internet banking e envie outra vez.",
+    );
+    assert.match(res.body.detalhe, /DTPOSTED inexistente no calendário na transação #2 \(FITID D2\)/);
   });
 
   it("500 quando falha o insert inicial de extratos_bancarios", async () => {

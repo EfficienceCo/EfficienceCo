@@ -579,3 +579,80 @@ ${RODAPE_PADRAO}
     }
   });
 });
+
+// FRONT-CONC-1 (#770): a tela mostra o `erro` do 422, que vem de `mensagemUsuario`.
+// A frase é em português, sem nome de tag do OFX (DTPOSTED, TRNAMT, MEMO, FITID),
+// e diz o que fazer. O `message` técnico continua igual (testes acima).
+describe("parseOfx — mensagem para o usuário (#770)", () => {
+  function mensagemDe(conteudo) {
+    try {
+      parseOfx(conteudo);
+    } catch (erro) {
+      assert.ok(erro instanceof OfxParseError);
+      return erro.mensagemUsuario;
+    }
+    assert.fail("deveria ter lançado OfxParseError");
+  }
+
+  const casos = [
+    ["arquivo que não é OFX", "isto não é um extrato", /^O arquivo enviado não é um extrato OFX\./],
+    ["sem transações", ofx(CABECALHO_PADRAO), /^O extrato não tem nenhuma transação\./],
+    [
+      "data inexistente, com a data em dd/mm/aaaa e a posição da transação",
+      extratoComTransacoes(
+        transacaoOfx({ dtposted: "20240105", trnamt: "-1.00", fitid: "A" }) +
+          "\n" +
+          transacaoOfx({ dtposted: "20240230", trnamt: "-1.00", fitid: "B" }),
+      ),
+      /^A 2ª transação do arquivo tem uma data que não existe no calendário \(30\/02\/2024\)\./,
+    ],
+    [
+      "data ausente",
+      extratoComTransacoes(transacaoOfx({ dtposted: "", trnamt: "-1.00" })),
+      /^A 1ª transação do arquivo está sem data ou com a data em formato inválido\./,
+    ],
+    [
+      "valor fora da faixa, com o máximo em reais",
+      extratoComTransacoes(transacaoOfx({ dtposted: "20240105", trnamt: "1e15" })),
+      /^A 1ª transação do arquivo tem um valor acima do máximo aceito \(R\$ 9\.999\.999\.999\.999,99\)\./,
+    ],
+    [
+      "valor que não é número",
+      extratoComTransacoes(transacaoOfx({ dtposted: "20240105", trnamt: "abc" })),
+      /^A 1ª transação do arquivo tem um valor que não é um número \(abc\)\./,
+    ],
+    [
+      "descrição acima do teto",
+      extratoComTransacoes(transacaoOfx({ dtposted: "20240105", trnamt: "-1.00", memo: "X".repeat(DESCRICAO_MAXIMO + 100) })),
+      /^A descrição da 1ª transação do arquivo tem 600 caracteres; o máximo aceito é 500\./,
+    ],
+    [
+      "FITID repetido",
+      extratoComTransacoes(
+        transacaoOfx({ dtposted: "20240105", trnamt: "-1.00", fitid: "DUP1" }) +
+          "\n" +
+          transacaoOfx({ dtposted: "20240106", trnamt: "-2.00", fitid: "DUP1" }),
+      ),
+      /^O extrato tem duas transações com o mesmo código de identificação do banco \(DUP1\)\./,
+    ],
+    [
+      "todas de valor zero",
+      extratoComTransacoes(transacaoOfx({ dtposted: "20240105", trnamt: "0.00" })),
+      /^Todas as transações do extrato têm valor R\$ 0,00/,
+    ],
+  ];
+
+  for (const [nome, conteudo, esperado] of casos) {
+    it(nome, () => {
+      const mensagem = mensagemDe(conteudo);
+      assert.match(mensagem, esperado);
+      assert.doesNotMatch(mensagem, /DTPOSTED|TRNAMT|MEMO|NAME|FITID|STMTTRN|BANKID/);
+    });
+  }
+
+  it("OfxParseError sem frase própria cai na mensagem genérica em português", () => {
+    const erro = new OfxParseError("motivo técnico");
+    assert.equal(erro.message, "motivo técnico");
+    assert.match(erro.mensagemUsuario, /^Não foi possível ler o arquivo como extrato OFX\./);
+  });
+});

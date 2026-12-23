@@ -159,6 +159,13 @@ function obterAcaoEtapa(etapa) {
 
 // O contrato social é gravado dentro da árvore de pastas da empresa, então a
 // etapa só abre depois que "Criar estrutura de pastas" conclui (#488).
+// FOLHA-8: estas etapas avançam sozinhas com o processamento da folha; a tela não executa nem conclui.
+const ACOES_FOLHA_AUTOMATICAS = [
+  'folha_planilha_recebida',
+  'folha_calculada',
+  'folha_holerites_gerados',
+];
+
 const DEPENDENCIA_ETAPA = {
   gerar_contrato_social: 'criar_pastas',
 };
@@ -506,9 +513,24 @@ function classeBadgeStatus(status) {
   return 'bg-amber-100 text-amber-800';
 }
 
+function obterMesAtual() {
+  const hoje = new Date();
+  return `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`;
+}
+
+// Folha é um processo por cliente e mês: sem o mês no título, todos viram "Processo N".
+function tituloFolhaDoMes(processo) {
+  const [ano, mes] = String(processo?.mes_referencia || '').slice(0, 7).split('-');
+
+  return processo?.tipo === 'folha_pagamento' && ano && mes
+    ? `Folha de pagamento ${mes}/${ano}`
+    : '';
+}
+
 function tituloProcesso(processo, index) {
   return (
     processo?.titulo ||
+    tituloFolhaDoMes(processo) ||
     processo?.nome_empresa ||
     processo?.nome ||
     processo?.descricao ||
@@ -913,6 +935,36 @@ function EtapaAutomatizada({
     );
   }
 
+  if (ACOES_FOLHA_AUTOMATICAS.includes(acao)) {
+    return (
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-medium text-zinc-800">{titulo}</p>
+            <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-medium text-violet-700">
+              Automática
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-zinc-500">
+            Avança sozinha com o processamento da folha.{' '}
+            <a
+              href="/dashboard/folha/status"
+              className="underline underline-offset-2 hover:text-zinc-700"
+            >
+              Ver status da folha
+            </a>
+          </p>
+          {erro ? (
+            <p role="alert" className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+              {erro}
+            </p>
+          ) : null}
+        </div>
+        <span className="text-xs font-medium text-amber-700">Pendente</span>
+      </div>
+    );
+  }
+
   if (processando || enviando) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-3" role="status" aria-live="polite">
@@ -1025,6 +1077,7 @@ export default function ProcessosPage() {
 
   const [isNovoModalAberto, setIsNovoModalAberto] = useState(false);
   const [novoTipoProcesso, setNovoTipoProcesso] = useState(TIPOS_PADRAO[0]);
+  const [novoMesFolha, setNovoMesFolha] = useState(obterMesAtual);
   const [novoFormularioAbertura, setNovoFormularioAbertura] = useState(() =>
     criarFormularioContratoSocial(null, null),
   );
@@ -1267,6 +1320,7 @@ export default function ProcessosPage() {
 
   function abrirModalNovoProcesso() {
     setNovoTipoProcesso(tiposDisponiveis[0] || TIPOS_PADRAO[0]);
+    setNovoMesFolha(obterMesAtual());
     setNovoFormularioAbertura(criarFormularioContratoSocial(null, null));
     setErroNovoProcesso('');
     setIsNovoModalAberto(true);
@@ -1290,6 +1344,14 @@ export default function ProcessosPage() {
     }
 
     let payloadCriacao = { tipo: novoTipoProcesso };
+
+    if (novoTipoProcesso === 'folha_pagamento') {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(novoMesFolha)) {
+        setErroNovoProcesso('Informe o mês da folha.');
+        return;
+      }
+      payloadCriacao = { ...payloadCriacao, mes_referencia: novoMesFolha };
+    }
 
     if (novoTipoProcesso === 'abertura_empresa') {
       if (!novoFormularioAbertura.nome_empresa?.trim()) {
@@ -1619,7 +1681,7 @@ export default function ProcessosPage() {
         {perfilUsuario && !podeCriarProcesso ? (
           <section className="rounded-xl border border-sky-200 bg-sky-50 p-4 shadow-sm">
             <p className="text-sm text-sky-900">
-              Criação de novos processos disponível apenas para o perfil admin_cliente.
+              Só um administrador do escritório pode criar processos.
             </p>
           </section>
         ) : null}
@@ -1722,7 +1784,7 @@ export default function ProcessosPage() {
                   className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm"
                 >
                   <header className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                    <div className="space-y-2">
+                    <div className="min-w-0 flex-1 space-y-2">
                       <h2 className="text-base font-semibold text-zinc-900">
                         {tituloProcesso(processo, index)}
                       </h2>
@@ -1987,6 +2049,20 @@ export default function ProcessosPage() {
                   ))}
                 </select>
               </label>
+
+              {novoTipoProcesso === 'folha_pagamento' ? (
+                <label className="block space-y-2">
+                  <span className="block text-sm font-medium text-zinc-700">Mês da folha</span>
+                  <input
+                    type="month"
+                    value={novoMesFolha}
+                    onChange={(event) => setNovoMesFolha(event.target.value)}
+                    disabled={isCriandoProcesso}
+                    className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"
+                    required
+                  />
+                </label>
+              ) : null}
 
               {novoTipoProcesso === 'abertura_empresa' ? (
                 <div className="space-y-4 border-t border-zinc-100 pt-4">

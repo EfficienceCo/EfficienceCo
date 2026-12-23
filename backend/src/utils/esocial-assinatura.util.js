@@ -1,7 +1,7 @@
 // Assinatura XML-DSig dos eventos eSocial (#ES-8).
-// Manual §6.7 / §8.4: Enveloped, RSA-SHA256, SHA-256, C14N, EndCertOnly.
+// Manual §6.7: Enveloped, RSA-SHA256, SHA-256, C14N, EndCertOnly.
 
-import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
+import { DOMParser } from "@xmldom/xmldom";
 import { SignedXml } from "xml-crypto";
 
 const ALG_SIG = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
@@ -16,21 +16,14 @@ export class ErroAssinaturaESocial extends Error {
   }
 }
 
-function localizarElementoEvento(doc) {
-  const raiz = doc.documentElement;
-  if (!raiz) throw new ErroAssinaturaESocial("XML do evento sem elemento raiz");
-
-  for (let i = 0; i < raiz.childNodes.length; i += 1) {
-    const node = raiz.childNodes[i];
-    if (node.nodeType === 1 && node.getAttribute?.("Id")) {
-      return node;
-    }
-  }
-  throw new ErroAssinaturaESocial("XML do evento sem elemento com atributo Id");
+function temElementoDeEvento(doc) {
+  const filhos = Array.from(doc.documentElement?.childNodes ?? []);
+  return filhos.some((node) => node.nodeType === 1 && node.getAttribute?.("Id"));
 }
 
 /**
- * Assina o evento dentro do envelope <eSocial> e devolve o XML completo assinado.
+ * Assina o documento <eSocial> inteiro (Manual do Desenvolvedor §6.7): a
+ * <Signature> é filha de <eSocial>, logo depois do evento, com Reference URI="".
  */
 export function assinarXmlEvento(xmlEvento, { privateKeyPem, certificatePem }) {
   const doc = new DOMParser().parseFromString(xmlEvento, "text/xml");
@@ -38,12 +31,9 @@ export function assinarXmlEvento(xmlEvento, { privateKeyPem, certificatePem }) {
   if (parseError.length) {
     throw new ErroAssinaturaESocial("XML do evento malformado");
   }
-
-  const elementoEvento = localizarElementoEvento(doc);
-  const id = elementoEvento.getAttribute("Id");
-  if (!id) throw new ErroAssinaturaESocial("Evento sem atributo Id");
-
-  const xmlInterno = new XMLSerializer().serializeToString(elementoEvento);
+  if (!temElementoDeEvento(doc)) {
+    throw new ErroAssinaturaESocial("XML do evento sem elemento com atributo Id");
+  }
 
   const signed = new SignedXml({
     privateKey: privateKeyPem,
@@ -53,22 +43,13 @@ export function assinarXmlEvento(xmlEvento, { privateKeyPem, certificatePem }) {
   signed.canonicalizationAlgorithm = ALG_C14N;
 
   signed.addReference({
-    xpath: `//*[@Id='${id}']`,
+    xpath: "/*",
+    isEmptyUri: true,
     transforms: [TRANSFORM_ENVELOPED, ALG_C14N],
     digestAlgorithm: ALG_DIGEST,
-    uri: `#${id}`,
   });
 
-  signed.computeSignature(xmlInterno, {
-    location: { reference: `//*[@Id='${id}']`, action: "append" },
-  });
+  signed.computeSignature(xmlEvento, { location: { reference: "/*", action: "append" } });
 
-  const assinado = signed.getSignedXml();
-  const docAssinado = new DOMParser().parseFromString(assinado, "text/xml");
-  const raiz = doc.documentElement;
-
-  while (raiz.firstChild) raiz.removeChild(raiz.firstChild);
-  raiz.appendChild(doc.importNode(docAssinado.documentElement, true));
-
-  return new XMLSerializer().serializeToString(doc);
+  return signed.getSignedXml();
 }

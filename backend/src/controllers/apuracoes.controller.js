@@ -396,13 +396,27 @@ function detectarBreakdownDesatualizado(resultado, bases) {
   };
 }
 
+// Corpo do 422 que vem de montarBasesCalculo. PERIODO_ANTERIOR_AO_INICIO_ATIVIDADE
+// leva a data do cadastro para a tela dizer a partir de quando dá para apurar
+// (FRONT-APUR-1); os demais erros seguem só com o código.
+function corpoErroBases(bases, cliente) {
+  return bases.erro === "PERIODO_ANTERIOR_AO_INICIO_ATIVIDADE"
+    ? { erro: bases.erro, data_inicio_atividade: cliente.data_inicio_atividade ?? null }
+    : { erro: bases.erro };
+}
+
 // `folha`: a folha viva da apuração (Anexo V em rascunho), ou null.
-function enriquecerApuracao(apuracao, resultado, bases, clienteNome, folha = null) {
+// `dataInicioAtividade`: a data do cadastro do cliente ("AAAA-MM-DD") ou null.
+// Só a tela precisa dela (FRONT-APUR-1): meses_atividade vem null tanto sem
+// data quanto com 12 meses ou mais de atividade, e o aviso de "sem data de
+// início" só pode aparecer quando o cadastro está de fato sem a data.
+function enriquecerApuracao(apuracao, resultado, bases, clienteNome, folha = null, dataInicioAtividade = null) {
   return {
     ...comFolhaStatusCoerente(apuracao, folha),
     // Mesmo corpo do 409 FOLHA_PENDENTE que a aprovação devolveria agora (DAS-3).
     bloqueio_folha: folha ? bloqueioFolha(apuracao, folha) : null,
     cliente_nome: clienteNome,
+    data_inicio_atividade: dataInicioAtividade ?? null,
     anexo_original: resultado.anexo_original,
     anexo_efetivo: resultado.anexo_efetivo,
     faixa_limite: resultado.faixa_limite,
@@ -924,7 +938,7 @@ export async function dispararApuracao(req, res) {
   });
 
   if (bases.erro) {
-    return res.status(422).json({ erro: bases.erro });
+    return res.status(422).json(corpoErroBases(bases, cliente));
   }
 
   let folha12 = null;
@@ -990,7 +1004,7 @@ export async function dispararApuracao(req, res) {
     return res.status(500).json({ erro: "Erro ao registrar apuração" });
   }
 
-  return res.status(201).json(enriquecerApuracao(data, resultado, bases, cliente.nome, insumosFolha));
+  return res.status(201).json(enriquecerApuracao(data, resultado, bases, cliente.nome, insumosFolha, cliente.data_inicio_atividade));
 }
 
 export async function listarApuracoes(req, res) {
@@ -1097,7 +1111,7 @@ export async function detalharApuracao(req, res) {
   });
 
   if (bases.erro) {
-    return res.status(422).json({ erro: bases.erro });
+    return res.status(422).json(corpoErroBases(bases, cliente));
   }
 
   // O anexo persistido é o efetivo. Fator R preenchido identifica que o
@@ -1117,7 +1131,7 @@ export async function detalharApuracao(req, res) {
     if (folha.erro) return res.status(500).json({ erro: folha.erro });
   }
 
-  return res.status(200).json(enriquecerApuracao(data, resultado, bases, cliente.nome, folha));
+  return res.status(200).json(enriquecerApuracao(data, resultado, bases, cliente.nome, folha, cliente.data_inicio_atividade));
 }
 
 export async function editarApuracao(req, res) {
@@ -1430,7 +1444,7 @@ export async function recalcularApuracao(req, res) {
   });
 
   if (bases.erro) {
-    return res.status(422).json({ erro: bases.erro });
+    return res.status(422).json(corpoErroBases(bases, cliente));
   }
 
   let folha12 = null;
@@ -1531,7 +1545,7 @@ export async function recalcularApuracao(req, res) {
   }
 
   return res.status(200).json({
-    ...enriquecerApuracao(data, resultado, bases, cliente.nome),
+    ...enriquecerApuracao(data, resultado, bases, cliente.nome, null, cliente.data_inicio_atividade),
     edicao_descartada: edicaoDescartada,
   });
 }

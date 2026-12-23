@@ -215,20 +215,48 @@ export const TP_DEPENDENTE = [
   { value: '99', label: '99 — Dependente exclusivamente para fins previdenciários' },
 ];
 
-// --- Afastamento (Tabela 18 — parcial) e desligamento (Tabela 19 — parcial) ---
+// --- Afastamento (Tabela 18) e desligamento (Tabela 19 — parcial) ---
 
+// Tabela 18 (NT 08/2026): motivos vigentes que cabem nas categorias do S-2200.
 export const MOTIVOS_AFASTAMENTO = [
   { value: '01', label: '01 — Acidente/doença do trabalho' },
   { value: '03', label: '03 — Acidente/doença não relacionada ao trabalho' },
-  { value: '05', label: '05 — Afastamento/licença prevista em legislação, sem remuneração' },
+  { value: '05', label: '05 — Servidor/militar — licença estatutária sem remuneração' },
   { value: '06', label: '06 — Aposentadoria por invalidez' },
   { value: '07', label: '07 — Acompanhamento de familiar enfermo' },
+  { value: '10', label: '10 — Servidor/militar — licença estatutária com remuneração' },
   { value: '11', label: '11 — Cárcere' },
-  { value: '12', label: '12 — Cargo eletivo — candidato a cargo público' },
-  { value: '14', label: '14 — Licença-maternidade' },
-  { value: '15', label: '15 — Licença-maternidade — prorrogação (Empresa Cidadã)' },
-  { value: '17', label: '17 — Licença-maternidade — adoção ou guarda judicial' },
-  { value: '18', label: '18 — Licença não remunerada ou sem vencimento' },
+  { value: '12', label: '12 — Candidatura a cargo eletivo — celetista' },
+  { value: '13', label: '13 — Candidatura a cargo eletivo — servidor público' },
+  { value: '15', label: '15 — Férias ou recesso' },
+  { value: '16', label: '16 — Licença remunerada' },
+  { value: '17', label: '17 — Licença-maternidade' },
+  { value: '18', label: '18 — Licença-maternidade — prorrogação (Empresa Cidadã)' },
+  { value: '19', label: '19 — Licença-maternidade — aborto não criminoso' },
+  { value: '20', label: '20 — Licença-maternidade — adoção, guarda judicial ou cônjuge sobrevivente' },
+  { value: '21', label: '21 — Licença não remunerada ou suspensão contratual por obrigação legal' },
+  { value: '22', label: '22 — Mandato eleitoral' },
+  { value: '24', label: '24 — Mandato sindical' },
+  { value: '25', label: '25 — Mulher vítima de violência (Lei Maria da Penha)' },
+  { value: '27', label: '27 — Qualificação — suspensão do contrato (CLT art. 476-A)' },
+  { value: '29', label: '29 — Serviço militar obrigatório' },
+  { value: '31', label: '31 — Servidor público em disponibilidade' },
+  { value: '35', label: '35 — Licença-maternidade — antecipação/prorrogação por atestado' },
+  { value: '36', label: '36 — Mandato eletivo para cargo em comissão' },
+  { value: '39', label: '39 — Servidor público — suspensão por falta de recadastramento' },
+  { value: '41', label: '41 — Qualificação — Lei 14.457/2022, art. 15' },
+  { value: '42', label: '42 — Qualificação — Lei 14.457/2022, art. 17' },
+  { value: '43', label: '43 — Licença-maternidade — prorrogação, síndrome do vírus Zika' },
+  { value: '44', label: '44 — Suspensão por ação de rescisão indireta' },
+  { value: '45', label: '45 — Suspensão para inquérito de falta grave' },
+  { value: '46', label: '46 — Licença-paternidade (a partir de 2027)' },
+  { value: '47', label: '47 — Licença-paternidade — Empresa Cidadã (a partir de 2027)' },
+  { value: '48', label: '48 — Licença-paternidade — adoção, guarda ou responsável sobrevivente (a partir de 2027)' },
+  { value: '49', label: '49 — Licença-paternidade — antecipação/prorrogação por atestado (a partir de 2027)' },
+  { value: '50', label: '50 — Licença-paternidade — criança com deficiência (a partir de 2027)' },
+  { value: '51', label: '51 — Licença-paternidade — equiparada, sem mãe no registro (a partir de 2027)' },
+  { value: '52', label: '52 — Licença-paternidade — equiparada, adoção só pelo pai (a partir de 2027)' },
+  { value: '53', label: '53 — Gestante/lactante afastada de atividade insalubre' },
 ];
 
 export const MOTIVOS_DESLIGAMENTO = [

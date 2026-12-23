@@ -288,11 +288,11 @@ describe("TEST-9: GET /conciliacoes (lista de sessões)", { timeout: 300_000 }, 
       const concluida = sessoes.find(s => s.id === A.sessaoConcluida);
       assert.deepEqual({ ...aberta, criado_em: undefined }, {
         id: A.sessaoAberta, mes: 10, ano: 2026, status: "em_andamento", total_transacoes: 21, total_conciliadas: 8, total_pendentes: 13,
-        criado_em: undefined, extrato: { banco: "Banco sintético #680", conta: "conta-a" },
+        criado_em: undefined, extrato: { banco: "Banco sintético #680", banco_nome: "Banco sintético #680", conta: "conta-a" },
       }, quem.perfil);
       assert.deepEqual({ ...concluida, criado_em: undefined }, {
         id: A.sessaoConcluida, mes: 9, ano: 2026, status: "concluida", total_transacoes: 2, total_conciliadas: 2, total_pendentes: 0,
-        criado_em: undefined, extrato: { banco: "Banco sintético #680", conta: "conta-a" },
+        criado_em: undefined, extrato: { banco: "Banco sintético #680", banco_nome: "Banco sintético #680", conta: "conta-a" },
       }, quem.perfil);
     }
   });
@@ -358,7 +358,7 @@ describe("TEST-9: GET /conciliacoes/:id (detalhe da sessão)", { timeout: 300_00
       const corpo = resposta.corpo;
       assert.deepEqual(
         { id: corpo.id, status: corpo.status, mes: corpo.mes, ano: corpo.ano, extrato: corpo.extrato, total_transacoes: corpo.total_transacoes, total_conciliadas: corpo.total_conciliadas, total_pendentes: corpo.total_pendentes },
-        { id: A.sessaoAberta, status: "em_andamento", mes: 10, ano: 2026, extrato: { banco: "Banco sintético #680", conta: "conta-a" }, total_transacoes: 21, total_conciliadas: 8, total_pendentes: 13 },
+        { id: A.sessaoAberta, status: "em_andamento", mes: 10, ano: 2026, extrato: { banco: "Banco sintético #680", banco_nome: "Banco sintético #680", conta: "conta-a" }, total_transacoes: 21, total_conciliadas: 8, total_pendentes: 13 },
         quem.perfil,
       );
       assert.deepEqual(Object.keys(corpo.pares).sort(), ["automatico", "provavel", "sem_par"]);

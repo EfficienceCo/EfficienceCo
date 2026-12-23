@@ -263,12 +263,17 @@ describe("TEST-9: fluxo completo pela API (upload, lançamentos, sessão, decis�
     assert.deepEqual([apagarL3.status, apagarL3.corpo], [409, { erro: "Lançamento vinculado a uma conciliação não pode ser removido" }]);
     assert.equal((await buscarLinha(banco, "lancamentos_contabeis", L[0].id)).descricao, "L1 boleto");
 
-    // Nova sessão para o mesmo extrato e segundo concluir: 409. O extrato some do painel de upload.
+    // Nova sessão para o mesmo extrato e segundo concluir: 409. O extrato continua no painel, com a
+    // conciliação concluída (FRONT-CONC-1, #770): antes vinha null e a tela dizia "Nenhum extrato".
     const outra = await chamar(api, quem, { metodo: "POST", caminho: "/conciliacoes", corpo: { extrato_id: extratoId, mes: 11, ano: 2026 } });
     assert.equal(outra.status, 409);
     assert.equal((await chamar(api, quem, { metodo: "POST", caminho: `/conciliacoes/${sessaoId}/concluir` })).status, 409);
     const atual = await chamar(api, quem, { caminho: "/conciliacoes/extrato?mes=11&ano=2026" });
-    assert.deepEqual(atual.corpo, { extrato: null });
+    assert.equal(atual.corpo.extrato.extrato_id, extratoId);
+    assert.deepEqual(
+      [atual.corpo.extrato.conciliacao.id, atual.corpo.extrato.conciliacao.status],
+      [sessaoId, "concluida"],
+    );
 
     const pdf = await chamar(api, quem, { caminho: `/conciliacoes/${sessaoId}/relatorio` });
     assert.equal(pdf.status, 200);

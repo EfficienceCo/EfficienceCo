@@ -17,6 +17,17 @@ export function ultimoDiaDoMes(ano, mes) {
   return new Date(Date.UTC(ano, mes, 0)).toISOString().slice(0, 10);
 }
 
+const NOMES_MESES = [
+  "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+];
+
+// "Junho/2024", o mesmo rótulo do filtro da tela. Mês fora de 1–12 cai em "mm/aaaa".
+export function nomeMesAno(mes, ano) {
+  const nome = NOMES_MESES[mes - 1];
+  return nome ? `${nome}/${ano}` : `${String(mes).padStart(2, "0")}/${ano}`;
+}
+
 // Data civil local YYYY-MM-DD — evita o salto de UTC de toISOString() à noite no BR.
 export function dataLocalISO(agora = new Date()) {
   const ano = agora.getFullYear();
