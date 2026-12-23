@@ -135,4 +135,49 @@ test.describe('Folha - lista de processamentos vinda do servidor (FRONT-FOLHA-2)
       expect((caixa?.x ?? 0) + (caixa?.width ?? 0)).toBeLessThanOrEqual(janela);
     });
   }
+
+  test('com mais de 25 envios, mostra os 25 mais recentes em ordem', async ({ page }) => {
+    const envios = Array.from({ length: 26 }, (_, i) => ({
+      ...DOIS_ENVIOS[1],
+      id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+      criado_em: new Date(Date.UTC(2026, 8, i + 1)).toISOString(),
+      enviado_por_nome: `Envio ${i + 1};`,
+    })).reverse();
+    await abrirStatusLimpo(page, envios);
+
+    const linhas = page.getByRole('table').getByRole('row');
+    await expect(linhas).toHaveCount(26);
+    await page.waitForLoadState('networkidle');
+    const nomes = (await linhas.allInnerTexts()).slice(1).map((texto) => texto.match(/Envio (\d+);/)?.[1]);
+    expect(nomes).toEqual(Array.from({ length: 25 }, (_, i) => String(26 - i)));
+  });
+
+  test('listagem que responde depois do detalhe não apaga os erros da planilha', async ({ page }) => {
+    await page.addInitScript((token) => window.localStorage.setItem('token', token), criarToken());
+    await page.route(`${API_URL}/notificacoes**`, (route) => route.fulfill({ status: 200, json: [] }));
+    await page.route(`${API_URL}/folha/${ID_NOVO}`, (route) =>
+      route.fulfill({
+        json: {
+          ...detalhe(ID_NOVO),
+          status: 'erro',
+          saida_status: null,
+          motivo_erro: 'Planilha com 1 linha inválida',
+          erros_planilha: [{ linha: 3, motivos: ['cpf inválido'] }],
+          arquivos: [],
+        },
+      }),
+    );
+    await page.route(/^http:\/\/localhost:3001\/folha(\?.*)?$/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      await route.fulfill({ json: { processamentos: [{ ...DOIS_ENVIOS[0], status: 'erro', saida_status: null }] } });
+    });
+
+    await page.goto(`/dashboard/folha/status?processamento_id=${ID_NOVO}`);
+
+    const tabela = page.getByRole('table');
+    await expect(tabela).toContainText('Linha 3: cpf inválido');
+    await expect(tabela).toContainText('Enviado por Ana');
+    await expect(tabela).toContainText('Linha 3: cpf inválido');
+    await expect(tabela).toContainText('Planilha com 1 linha inválida');
+  });
 });

@@ -568,8 +568,9 @@ function normalizarProcessamento(payload, fallback = {}) {
 }
 
 function compararProcessamentos(a, b) {
-  const dataA = new Date(a.atualizado_em || a.criado_em || `${a.mes_referencia || '1900-01'}-01`);
-  const dataB = new Date(b.atualizado_em || b.criado_em || `${b.mes_referencia || '1900-01'}-01`);
+  // Data do envio primeiro: atualizado_em é a hora da consulta e embaralharia a ordem.
+  const dataA = new Date(a.criado_em || a.atualizado_em || `${a.mes_referencia || '1900-01'}-01`);
+  const dataB = new Date(b.criado_em || b.atualizado_em || `${b.mes_referencia || '1900-01'}-01`);
   return dataB.getTime() - dataA.getTime();
 }
 
@@ -1050,7 +1051,15 @@ function StatusFolhaContent() {
         .filter((item) => item && !idsNaoEncontradosRef.current.has(item.id));
 
       setProcessamentos((valorAtual) => {
-        const mesclado = mesclarProcessamentos(valorAtual, recebidos);
+        // A listagem não traz o detalhe do erro nem o total esperado: não apagar o que já veio.
+        const naTela = new Map(valorAtual.map((item) => [String(item.id), item]));
+        const completos = recebidos.map((item) => {
+          const atual = naTela.get(item.id);
+          if (!atual) return item;
+          const { motivo_erro, erros_planilha, total_arquivos_esperado } = atual;
+          return { ...item, motivo_erro, erros_planilha, total_arquivos_esperado };
+        });
+        const mesclado = mesclarProcessamentos(valorAtual, completos);
         salvarProcessamentos(userId, mesclado);
         return mesclado;
       });
