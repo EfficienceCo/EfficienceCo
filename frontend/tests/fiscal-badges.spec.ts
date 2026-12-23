@@ -361,3 +361,43 @@ test.describe('Fiscal — CFOP/NCM e alerta de inconsistência (NFE-9 #663)', ()
     await expect(card.getByText('Em breve')).toBeVisible();
   });
 });
+
+test.describe('Fiscal — tabela sem coluna cortada (TELA-ESCR #773)', () => {
+  for (const width of [1280, 1440]) {
+    test(`Valor total visível sem rolar a tabela em ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript((token) => localStorage.setItem('token', token), criarTokenTeste());
+      await page.route('**/notificacoes**', (route) => route.fulfill({ json: [] }));
+      await page.route('**/lancamentos-fiscais**', (route) =>
+        route.fulfill({
+          json: new URL(route.request().url()).pathname.endsWith('/resumo')
+            ? { total_nfe: 1, entradas: { quantidade: 1 }, saidas: { quantidade: 0 } }
+            : [
+                {
+                  id: 'n1',
+                  status: 'ativa',
+                  data_emissao: '2026-12-10',
+                  tipo: 'entrada',
+                  chave_nfe: '35260712345678000199550010000000041000000044',
+                  cnpj_emitente: '12345678000190',
+                  cnpj_destinatario: '98765432000110',
+                  valor_total: 1_234_567.89,
+                  itens: [
+                    { cfop: '5102', ncm: '19059090' },
+                    { cfop: '5405', ncm: '22021000' },
+                  ],
+                  inconsistencias: [{ detalhe: 'CFOP incompatível' }],
+                },
+              ],
+        }),
+      );
+      await page.goto('/dashboard/fiscal/escrituracao');
+
+      const tabela = page.getByRole('table');
+      await expect(tabela).toContainText('1.234.567,89');
+      await expect(page.getByText('1 entrada · 0 saídas')).toBeVisible();
+      expect(await tabela.evaluate((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth)).toBeLessThanOrEqual(0);
+    });
+  }
+});
+
