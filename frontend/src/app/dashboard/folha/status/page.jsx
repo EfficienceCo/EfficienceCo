@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../../../context/AuthContext';
 import {
   baixarArquivoFolha,
+  listarProcessamentosFolha,
   obterProcessamentoFolha,
   tentarNovamenteGerarSaidaFolha,
 } from '../../../../services/folha.service';
@@ -15,6 +16,7 @@ const STORAGE_KEY = 'efficience:folha:processamentos';
 const POLLING_INTERVAL_MS = 5000;
 const LIMITE_PROCESSAMENTOS = 25;
 
+const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
 const REGEX_MES_REFERENCIA = /^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/;
 const BUTTON_PRIMARY_CLASSES =
   'inline-flex items-center justify-center gap-2 rounded-md border border-sky-400 bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-60';
@@ -119,6 +121,23 @@ function obterStatusEfetivo(processamento) {
     Number.isFinite(esperado) && (processamento.arquivos?.length || 0) < esperado;
 
   return processamento.saida_status === 'pendente' || faltamArquivos ? 'processando' : 'concluido';
+}
+
+// Empresa(s) da planilha, tiradas dos arquivos gerados; antes disso ainda não se sabe.
+function descreverEmpresas(processamento) {
+  const empresas = [
+    ...new Set((processamento.arquivos || []).map((arquivo) => arquivo.empresa).filter(Boolean)),
+  ];
+
+  if (empresas.length) {
+    return empresas.join(', ');
+  }
+
+  return normalizarStatus(processamento.status) === 'erro' ? '-' : 'Empresas após o cálculo';
+}
+
+function obterCompetencia(processamento) {
+  return String(processamento.mes_referencia || '').slice(0, 7);
 }
 
 function descreverArquivosGerados(processamento) {
@@ -534,6 +553,9 @@ function normalizarProcessamento(payload, fallback = {}) {
       '',
     ultima_consulta_em: fallback.ultima_consulta_em || new Date().toISOString(),
     erro_consulta: fallback.erro_consulta || '',
+    // Só a listagem do servidor informa o vigente da competência; o GET por id não traz.
+    vigente: typeof processamento?.vigente === 'boolean' ? processamento.vigente : null,
+    enviado_por_nome: processamento?.enviado_por_nome || fallback.enviado_por_nome || '',
     erros_planilha: normalizarErrosPlanilha(
       processamento?.erros_planilha ?? fallback.erros_planilha,
     ),
@@ -546,8 +568,9 @@ function normalizarProcessamento(payload, fallback = {}) {
 }
 
 function compararProcessamentos(a, b) {
-  const dataA = new Date(a.atualizado_em || a.criado_em || `${a.mes_referencia || '1900-01'}-01`);
-  const dataB = new Date(b.atualizado_em || b.criado_em || `${b.mes_referencia || '1900-01'}-01`);
+  // Data do envio primeiro: atualizado_em é a hora da consulta e embaralharia a ordem.
+  const dataA = new Date(a.criado_em || a.atualizado_em || `${a.mes_referencia || '1900-01'}-01`);
+  const dataB = new Date(b.criado_em || b.atualizado_em || `${b.mes_referencia || '1900-01'}-01`);
   return dataB.getTime() - dataA.getTime();
 }
 
@@ -573,6 +596,8 @@ function mesclarProcessamento(atual, novo) {
     status: novo.status || atual.status,
     motivo_erro: consultaFalhou ? atual.motivo_erro : novo.motivo_erro,
     saida_status: consultaFalhou ? atual.saida_status : novo.saida_status,
+    vigente: novo.vigente ?? atual.vigente ?? null,
+    enviado_por_nome: novo.enviado_por_nome || atual.enviado_por_nome || '',
     erros_planilha: consultaFalhou ? atual.erros_planilha : novo.erros_planilha,
     total_arquivos_esperado: consultaFalhou
       ? atual.total_arquivos_esperado
@@ -634,7 +659,7 @@ function salvarProcessamentos(userId, processamentos) {
 
   // erros_planilha pode citar CPF digitado na planilha: não vai para o localStorage (LGPD).
   const dadosPersistidos = processamentos.map(
-    ({ erro_consulta, erros_planilha, ...processamento }) => processamento,
+    ({ erro_consulta, erros_planilha, vigente, ...processamento }) => processamento,
   );
 
   try {
@@ -744,6 +769,31 @@ function StatusDot({ status }) {
   );
 }
 
+// Só marca quando a competência tem mais de um envio: qual vale é o que importa ali.
+function SeloVigencia({ processamento, competenciasRepetidas }) {
+  if (!competenciasRepetidas.has(obterCompetencia(processamento))) {
+    return null;
+  }
+
+  if (processamento.vigente === true) {
+    return (
+      <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
+        Vigente
+      </span>
+    );
+  }
+
+  if (processamento.vigente === false) {
+    return (
+      <span className="inline-flex shrink-0 items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-200">
+        Substituído por envio mais recente
+      </span>
+    );
+  }
+
+  return null;
+}
+
 function ErrosPlanilha({ erros }) {
   if (!erros?.length) {
     return null;
@@ -818,7 +868,14 @@ function ReferenciaProcessamento({ processamento, className = '' }) {
   );
 }
 
-function ProcessamentoCard({ processamento, baixandoArquivo, onBaixar, tentandoNovamente, onTentarNovamente }) {
+function ProcessamentoCard({
+  processamento,
+  competenciasRepetidas,
+  baixandoArquivo,
+  onBaixar,
+  tentandoNovamente,
+  onTentarNovamente,
+}) {
   const statusNormalizado = obterStatusEfetivo(processamento);
   const statusMeta = obterStatusMeta(statusNormalizado);
   const saidaComErro = processamento.saida_status === 'erro';
@@ -830,15 +887,29 @@ function ProcessamentoCard({ processamento, baixandoArquivo, onBaixar, tentandoN
   const arquivosDisponiveis = baixavel ? processamento.arquivos : [];
 
   return (
-    <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <article className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-slate-900">
-            {processamento.cliente_nome || 'Empresa não informada'}
+          <p
+            className="truncate text-sm font-semibold text-slate-900"
+            title={descreverEmpresas(processamento)}
+          >
+            {descreverEmpresas(processamento)}
           </p>
-          <p className="mt-0.5 text-sm font-semibold text-slate-700">
-            {formatarMesReferencia(processamento.mes_referencia)}
-          </p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold text-slate-700">
+              {formatarMesReferencia(processamento.mes_referencia)}
+            </p>
+            <SeloVigencia
+              processamento={processamento}
+              competenciasRepetidas={competenciasRepetidas}
+            />
+          </div>
+          {processamento.enviado_por_nome ? (
+            <p className="mt-0.5 truncate text-xs text-slate-500">
+              Enviado por {processamento.enviado_por_nome}
+            </p>
+          ) : null}
         </div>
         <span
           className={`inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ring-1 ${statusMeta.classes}`}
@@ -907,6 +978,8 @@ function StatusFolhaContent() {
   const parametrosUrl = searchParams.toString();
   const { isAuthenticated, isLoading, user } = useAuth();
   const userId = user?.id || user?.email || '';
+  const isAdminEfficience = user?.perfil === PERFIL_ADMIN_EFFICIENCE;
+  const clienteIdUrl = searchParams.get('cliente_id') || '';
 
   const [processamentos, setProcessamentos] = useState([]);
   const [isAtualizando, setIsAtualizando] = useState(false);
@@ -917,6 +990,7 @@ function StatusFolhaContent() {
   const [tentandoNovamente, setTentandoNovamente] = useState('');
   const [erroTentarNovamente, setErroTentarNovamente] = useState('');
   const [naoEncontrado, setNaoEncontrado] = useState(false);
+  const [carregandoLista, setCarregandoLista] = useState(true);
   // Ids que o servidor respondeu 404: não voltam para a lista nem entram no polling.
   const idsNaoEncontradosRef = useRef(new Set());
 
@@ -955,6 +1029,63 @@ function StatusFolhaContent() {
       return mesclado;
     });
   }, [processamentoDaUrl, userId]);
+
+  // A lista vem do servidor (escritório inteiro, inclusive envios do agente e de colegas);
+  // o localStorage só guarda o que a tela já conhecia. Admin da Efficience precisa do cliente.
+  const carregarListaServidor = useCallback(async () => {
+    if (!isAuthenticated || !userId) {
+      return;
+    }
+
+    if (isAdminEfficience && !clienteIdUrl) {
+      setCarregandoLista(false);
+      return;
+    }
+
+    try {
+      const lista = await listarProcessamentosFolha({
+        clienteId: isAdminEfficience ? clienteIdUrl : undefined,
+      });
+      const recebidos = lista
+        .map((item) => normalizarProcessamento(item, { ultima_consulta_em: new Date().toISOString() }))
+        .filter((item) => item && !idsNaoEncontradosRef.current.has(item.id));
+
+      setProcessamentos((valorAtual) => {
+        // A listagem não traz o detalhe do erro nem o total esperado: não apagar o que já veio.
+        const naTela = new Map(valorAtual.map((item) => [String(item.id), item]));
+        const completos = recebidos.map((item) => {
+          const atual = naTela.get(item.id);
+          if (!atual) return item;
+          const { motivo_erro, erros_planilha, total_arquivos_esperado } = atual;
+          return { ...item, motivo_erro, erros_planilha, total_arquivos_esperado };
+        });
+        const mesclado = mesclarProcessamentos(valorAtual, completos);
+        salvarProcessamentos(userId, mesclado);
+        return mesclado;
+      });
+    } catch (error) {
+      setErroLista(obterMensagemErro(error, 'Não foi possível carregar a lista de processamentos.'));
+    } finally {
+      setCarregandoLista(false);
+    }
+  }, [clienteIdUrl, isAdminEfficience, isAuthenticated, userId]);
+
+  useEffect(() => {
+    if (!isLoading) {
+      carregarListaServidor();
+    }
+  }, [carregarListaServidor, isLoading]);
+
+  const competenciasRepetidas = useMemo(() => {
+    const contagem = new Map();
+
+    processamentos.forEach((processamento) => {
+      const competencia = obterCompetencia(processamento);
+      contagem.set(competencia, (contagem.get(competencia) || 0) + 1);
+    });
+
+    return new Set([...contagem].filter(([, total]) => total > 1).map(([competencia]) => competencia));
+  }, [processamentos]);
 
   const idsChave = useMemo(
     () => processamentos.map((processamento) => processamento.id).join('|'),
@@ -1168,8 +1299,11 @@ function StatusFolhaContent() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => carregarProcessamentos()}
-            disabled={processamentos.length === 0 || isAtualizando}
+            onClick={() => {
+              carregarListaServidor();
+              carregarProcessamentos();
+            }}
+            disabled={isAtualizando || carregandoLista}
             className={BUTTON_SECONDARY_CLASSES}
           >
             {isAtualizando ? <Spinner /> : <RefreshIcon />}
@@ -1253,7 +1387,11 @@ function StatusFolhaContent() {
         </section>
       ) : null}
 
-      {processamentos.length === 0 ? (
+      {processamentos.length === 0 && carregandoLista ? (
+        <section className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <p className="text-sm text-slate-500">Carregando processamentos...</p>
+        </section>
+      ) : processamentos.length === 0 ? (
         <section className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-md bg-sky-50 text-sky-700 ring-1 ring-sky-100">
             <PlusIcon />
@@ -1267,11 +1405,12 @@ function StatusFolhaContent() {
         </section>
       ) : (
         <>
-          <section className="grid gap-3 lg:hidden">
+          <section className="grid grid-cols-1 gap-3 lg:hidden">
             {processamentos.map((processamento) => (
               <ProcessamentoCard
                 key={processamento.id}
                 processamento={processamento}
+                competenciasRepetidas={competenciasRepetidas}
                 baixandoArquivo={baixandoArquivo}
                 onBaixar={handleBaixarArquivo}
                 tentandoNovamente={tentandoNovamente}
@@ -1323,16 +1462,30 @@ function StatusFolhaContent() {
                   return (
                     <tr key={processamento.id} className="align-top transition hover:bg-slate-50">
                       <td className="px-4 py-4">
-                        <p className="max-w-xs text-sm font-semibold text-slate-900">
-                          {processamento.cliente_nome || 'Empresa não informada'}
+                        <p
+                          className="max-w-xs truncate text-sm font-semibold text-slate-900"
+                          title={descreverEmpresas(processamento)}
+                        >
+                          {descreverEmpresas(processamento)}
                         </p>
+                        {processamento.enviado_por_nome ? (
+                          <p className="mt-0.5 max-w-xs truncate text-xs text-slate-500">
+                            Enviado por {processamento.enviado_por_nome}
+                          </p>
+                        ) : null}
                         <ReferenciaProcessamento
                           processamento={processamento}
                           className="mt-1 max-w-xs"
                         />
                       </td>
                       <td className="px-4 py-4 text-sm font-semibold text-slate-700">
-                        {formatarMesReferencia(processamento.mes_referencia)}
+                        <div className="flex flex-col items-start gap-1.5">
+                          {formatarMesReferencia(processamento.mes_referencia)}
+                          <SeloVigencia
+                            processamento={processamento}
+                            competenciasRepetidas={competenciasRepetidas}
+                          />
+                        </div>
                       </td>
                       <td className="px-4 py-4">
                         <span
