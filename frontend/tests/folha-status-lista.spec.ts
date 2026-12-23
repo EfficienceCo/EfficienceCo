@@ -6,12 +6,12 @@ const ID_ANTIGO = '11111111-1111-4111-8111-111111111111';
 const EMPRESA_LONGA = 'Comercio de Materiais de Construcao e Acabamentos Industriais do Sul Ltda';
 const FUNCIONARIO_LONGO = 'Maria Aparecida dos Santos Albuquerque de Oliveira Pereira Nogueira';
 
-function criarToken() {
+function criarToken(perfil = 'admin_cliente') {
   const payload = Buffer.from(
     JSON.stringify({
       sub: 'usuario-teste',
       email: 'colega@teste.com',
-      perfil: 'admin_cliente',
+      perfil,
       cliente_id: 'cliente-1',
       nome: 'Colega',
       exp: 4_102_444_800,
@@ -179,5 +179,47 @@ test.describe('Folha - lista de processamentos vinda do servidor (FRONT-FOLHA-2)
     await expect(tabela).toContainText('Enviado por Ana');
     await expect(tabela).toContainText('Linha 3: cpf inválido');
     await expect(tabela).toContainText('Planilha com 1 linha inválida');
+  });
+
+  test('servidor com erro não diz que não há folha', async ({ page }) => {
+    await page.addInitScript((token) => window.localStorage.setItem('token', token), criarToken());
+    await page.route(`${API_URL}/notificacoes**`, (route) => route.fulfill({ status: 200, json: [] }));
+    await page.route(/^http:\/\/localhost:3001\/folha(\?.*)?$/, (route) => route.fulfill({ status: 500, json: {} }));
+
+    await page.goto('/dashboard/folha/status');
+
+    await expect(page.locator('p.text-rose-800')).toBeVisible();
+    await expect(page.getByText('Nenhum processamento de folha encontrado.')).toHaveCount(0);
+  });
+
+  test('admin_efficience sem cliente é convidado a escolher um', async ({ page }) => {
+    await page.addInitScript(
+      (token) => window.localStorage.setItem('token', token),
+      criarToken('admin_efficience'),
+    );
+    await page.route(`${API_URL}/notificacoes**`, (route) => route.fulfill({ status: 200, json: [] }));
+
+    await page.goto('/dashboard/folha/status');
+
+    await expect(page.getByText('Selecione um cliente para ver a folha.')).toBeVisible();
+    await expect(page.getByText('Nenhum processamento de folha encontrado.')).toHaveCount(0);
+  });
+
+  test('em 375px, o mês fica numa linha mesmo com o selo de falha', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 900 });
+    await page.addInitScript((token) => window.localStorage.setItem('token', token), criarToken());
+    await page.route(`${API_URL}/notificacoes**`, (route) => route.fulfill({ status: 200, json: [] }));
+    await page.route(/^http:\/\/localhost:3001\/folha(\?.*)?$/, (route) =>
+      route.fulfill({ json: { processamentos: [{ ...DOIS_ENVIOS[0], status: 'erro', saida_status: 'erro' }] } }),
+    );
+    await page.route(`${API_URL}/folha/${ID_NOVO}`, (route) =>
+      route.fulfill({ json: { ...detalhe(ID_NOVO), status: 'erro', saida_status: 'erro' } }),
+    );
+
+    await page.goto('/dashboard/folha/status');
+
+    const mes = page.locator('article').getByText('setembro de 2026', { exact: true });
+    await expect(mes).toBeVisible();
+    expect((await mes.boundingBox())?.height).toBeLessThan(30);
   });
 });

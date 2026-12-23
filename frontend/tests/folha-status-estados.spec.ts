@@ -51,6 +51,7 @@ async function abrirStatus(page: Page, responder: (chamada: number) => { status:
     window.localStorage.setItem('token', token);
   }, criarToken());
   await page.route(`${API_URL}/notificacoes**`, (route) => route.fulfill({ status: 200, json: [] }));
+  await page.route(`${API_URL}/folha`, (route) => route.fulfill({ json: { processamentos: [] } }));
   await page.route(`${API_URL}/folha/${ID}`, (route) => {
     chamadas += 1;
     return route.fulfill(responder(chamadas));
