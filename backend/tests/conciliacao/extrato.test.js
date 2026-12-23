@@ -214,7 +214,11 @@ describe("TEST-9: POST /conciliacoes/extrato (upload do OFX)", { timeout: 300_00
       const antes = await fotografar(banco, A.cliente.id);
       const resposta = await enviar(ator(A, PERFIL.CLIENTE), conteudo, { nome: "recusado.ofx", campos: { mes: 4, ano: 2026 } });
       assert.equal(resposta.status, 400);
-      assert.match(resposta.corpo.erro, /mes\/ano informados não correspondem às datas do extrato \(período do arquivo: 11\/2026\)/);
+      assert.equal(
+        resposta.corpo.erro,
+        "Este extrato é de Novembro/2026, mas o período selecionado é Abril/2026. Mude o período para Novembro/2026 e envie o arquivo de novo.",
+      );
+      assert.deepEqual(resposta.corpo.periodo_arquivo, { mes: 11, ano: 2026 });
       assert.deepEqual(Object.keys(resposta.corpo.campos).sort(), ["ano", "mes"]);
 
       const novos = (await buscarLinhas(banco, "extratos_bancarios", { cliente_id: A.cliente.id, arquivo_nome: "recusado.ofx" }));
@@ -239,8 +243,9 @@ describe("TEST-9: POST /conciliacoes/extrato (upload do OFX)", { timeout: 300_00
       const conteudo = montarOfx({ transacoes: [...transacoesDe("01", 4, "J"), ...transacoesDe("02", 3, "F"), ...transacoesDe("03", 2, "M")] });
       const resposta = await enviar(ator(A, PERFIL.CLIENTE), conteudo, { nome: "trimestre.ofx", campos: { mes: 3, ano: 2026 } });
       assert.equal(resposta.status, 400);
-      assert.match(resposta.corpo.erro, /1\/2026, o mês com mais transações/);
-      assert.match(resposta.corpo.erro, /o arquivo cobre mais de um mês: 1\/2026 \(4\), 2\/2026 \(3\), 3\/2026 \(2\)/);
+      assert.match(resposta.corpo.erro, /^Este extrato é de Janeiro\/2026, mas o período selecionado é Março\/2026\./);
+      assert.match(resposta.corpo.erro, /mais de um mês \(Janeiro\/2026: 4, Fevereiro\/2026: 3, Março\/2026: 2\) e vale o mês com mais transações/);
+      assert.deepEqual(resposta.corpo.periodo_arquivo, { mes: 1, ano: 2026 });
       const [extrato] = await buscarLinhas(banco, "extratos_bancarios", { cliente_id: A.cliente.id, arquivo_nome: "trimestre.ofx" });
       assert.deepEqual([extrato.status, extrato.arquivo_hash], ["erro", null]);
     });
@@ -249,8 +254,8 @@ describe("TEST-9: POST /conciliacoes/extrato (upload do OFX)", { timeout: 300_00
       const conteudo = montarOfx({ transacoes: [...transacoesDe("01", 2, "J"), ...transacoesDe("02", 2, "F")] });
       const recusado = await enviar(ator(A, PERFIL.CLIENTE), conteudo, { nome: "empate.ofx", campos: { mes: 2, ano: 2026 } });
       assert.equal(recusado.status, 400);
-      assert.match(recusado.corpo.erro, /1\/2026, o primeiro mês do arquivo entre os que empatam/);
-      assert.match(recusado.corpo.erro, /o arquivo cobre mais de um mês: 1\/2026 \(2\), 2\/2026 \(2\)/);
+      assert.match(recusado.corpo.erro, /^Este extrato é de Janeiro\/2026, mas o período selecionado é Fevereiro\/2026\./);
+      assert.match(recusado.corpo.erro, /mais de um mês \(Janeiro\/2026: 2, Fevereiro\/2026: 2\) e, como há empate, vale o primeiro mês do arquivo/);
       const aceito = await enviar(ator(A, PERFIL.CLIENTE), conteudo, { nome: "empate.ofx", campos: { mes: 1, ano: 2026 } });
       assert.equal(aceito.status, 201);
       assert.equal(aceito.corpo.mes, 1);
@@ -274,22 +279,23 @@ describe("TEST-9: POST /conciliacoes/extrato (upload do OFX)", { timeout: 300_00
   });
 
   describe("OFX inválido: 422 e o arquivo não fica travado", () => {
-    for (const [nome, conteudo, trecho] of [
-      ["texto que não é OFX", "isto não é um extrato", /OFX/],
-      ["DTPOSTED 20261345 (mês 13 não existe)", montarOfx({ transacoes: [{ data: "20261345", valor: "-10.00", fitid: "X1" }] }), /DTPOSTED/],
-      ["TRNAMT fora da faixa do banco (1e15)", montarOfx({ transacoes: [{ data: "20261105", valor: "1000000000000000.00", fitid: "X2" }] }), /TRNAMT/],
+    for (const [nome, conteudo, trecho, frase] of [
+      ["texto que não é OFX", "isto não é um extrato", /OFX/, /^O arquivo enviado não é um extrato OFX\./],
+      ["DTPOSTED 20261345 (mês 13 não existe)", montarOfx({ transacoes: [{ data: "20261345", valor: "-10.00", fitid: "X1" }] }), /DTPOSTED/, /data que não existe no calendário \(45\/13\/2026\)/],
+      ["TRNAMT fora da faixa do banco (1e15)", montarOfx({ transacoes: [{ data: "20261105", valor: "1000000000000000.00", fitid: "X2" }] }), /TRNAMT/, /valor acima do máximo aceito/],
       ["MEMO de 5.000 caracteres (PRB-C-07, #697)", montarOfx({
         transacoes: [
           { data: "20261105", valor: "10.00", fitid: "OK" },
           { data: "20261106", valor: "20.00", fitid: "LONGO", memo: "x".repeat(5_000) },
         ],
-      }), /MEMO/],
+      }), /MEMO/, /^A descrição da 2ª transação do arquivo tem 5\.000 caracteres; o máximo aceito é 500\./],
     ]) {
       it(`${nome}: 422, extrato em erro, sem transação, hash zerado`, async () => {
         const antes = await fotografar(banco, A.cliente.id);
         const resposta = await enviar(ator(A, PERFIL.CLIENTE), conteudo, { nome: "ruim.ofx" });
         assert.equal(resposta.status, 422, JSON.stringify(resposta.corpo));
-        assert.equal(resposta.corpo.erro, "Arquivo OFX inválido ou malformado");
+        // FRONT-CONC-1 (#770): `erro` é a frase da tela; `detalhe` guarda o motivo técnico.
+        assert.match(resposta.corpo.erro, frase);
         assert.match(resposta.corpo.detalhe, trecho);
 
         const [extrato] = await buscarLinhas(banco, "extratos_bancarios", { cliente_id: A.cliente.id, arquivo_nome: "ruim.ofx" });
@@ -384,7 +390,7 @@ describe("TEST-9: POST /conciliacoes/extrato (upload do OFX)", { timeout: 300_00
       assert.equal(primeira.status, 201, JSON.stringify(primeira.corpo));
       const segunda = await enviar(quem, montarOfx({ banco: "237", conta: "123456", transacoes: transacao("segundo") }));
       assert.equal(segunda.status, 409, JSON.stringify(segunda.corpo));
-      assert.match(segunda.corpo.erro, /mesmo FITID, banco e conta/);
+      assert.match(segunda.corpo.erro, /já foram importadas em outro extrato desta mesma conta/);
       assert.equal((await buscarLinhas(banco, "transacoes_extrato", { cliente_id: A.cliente.id, id_banco: "IDENTIDADE" })).length, 1);
     });
 
@@ -438,7 +444,7 @@ describe("TEST-9: GET /conciliacoes/extrato (extrato atual do período)", { time
       const resposta = await consultar(quem, 11, 2026);
       assert.equal(resposta.status, 200, quem.perfil);
       assert.deepEqual({ ...resposta.corpo.extrato, enviado_em: undefined }, {
-        extrato_id: extrato.id, banco: "0341", conta: "7890", total_transacoes: 4, enviado_em: undefined,
+        extrato_id: extrato.id, banco: "0341", conta: "7890", total_transacoes: 4, enviado_em: undefined, conciliacao: null,
       }, quem.perfil);
       assert.equal(paraEpoch(resposta.corpo.extrato.enviado_em), paraEpoch(extrato.criado_em), quem.perfil);
       await banco.from("transacoes_extrato").delete().eq("extrato_id", extrato.id);
@@ -462,12 +468,17 @@ describe("TEST-9: GET /conciliacoes/extrato (extrato atual do período)", { time
     }
   });
 
-  it("extrato que já virou conciliação (em andamento em 10/2026, concluída em 09/2026): extrato null", async () => {
+  // FRONT-CONC-1 (#770): antes vinha { extrato: null } e a tela dizia "Nenhum extrato enviado"
+  // ao lado da sessão concluída. Agora o extrato vem com a conciliação que já o usou.
+  it("extrato que já virou conciliação (em andamento em 10/2026, concluída em 09/2026): volta com a conciliação", async () => {
     for (const quem of atoresDe(A)) {
-      for (const mes of [10, 9]) {
+      for (const [mes, status] of [[10, "em_andamento"], [9, "concluida"]]) {
         const resposta = await consultar(quem, mes, 2026);
         assert.equal(resposta.status, 200);
-        assert.deepEqual(resposta.corpo, { extrato: null }, `${quem.perfil} mês ${mes}`);
+        const { extrato } = resposta.corpo;
+        assert.ok(extrato?.extrato_id, `${quem.perfil} mês ${mes}: extrato presente`);
+        assert.equal(extrato.conciliacao?.status, status, `${quem.perfil} mês ${mes}`);
+        assert.ok(extrato.conciliacao?.id, `${quem.perfil} mês ${mes}: id da conciliação`);
       }
     }
   });

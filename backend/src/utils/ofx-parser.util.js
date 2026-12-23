@@ -7,12 +7,38 @@ import { mascararConta } from "./banco-conta.util.js";
 import { dataIsoValida } from "./data.util.js";
 import { DESCRICAO_MAXIMO } from "./texto-conciliacao.util.js";
 
-export class OfxParseError extends Error {}
+// `message` é o motivo técnico (tag do OFX, FITID, valor bruto): vai para log e
+// para o `detalhe` da resposta. `mensagemUsuario` é a frase em português que a
+// tela mostra ao contador, sem nome de tag (FRONT-CONC-1, #770).
+export class OfxParseError extends Error {
+  constructor(detalhe, mensagemUsuario = MENSAGEM_OFX_ILEGIVEL) {
+    super(detalhe);
+    this.name = "OfxParseError";
+    this.mensagemUsuario = mensagemUsuario;
+  }
+}
+
+const REEXPORTAR = "Exporte o extrato de novo pelo internet banking e envie outra vez.";
+
+export const MENSAGEM_OFX_ILEGIVEL = `Não foi possível ler o arquivo como extrato OFX. ${REEXPORTAR}`;
+
+function transacaoNoArquivo(indice) {
+  return `a ${indice + 1}ª transação do arquivo`;
+}
+
+function primeiraMaiuscula(texto) {
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
+function formatarInteiro(numero) {
+  return new Intl.NumberFormat("pt-BR").format(numero);
+}
 
 // transacoes_extrato.valor é NUMERIC(15,2) (migration 67): 13 dígitos inteiros.
 // O mesmo teto de lancamentos-contabeis. Acima disso o INSERT estoura e o
 // upload virava 500 genérico.
 const VALOR_MAXIMO = 9999999999999.99;
+const VALOR_MAXIMO_TEXTO = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2 }).format(VALOR_MAXIMO);
 
 // OFX de bancos brasileiros normalmente declara CHARSET:1252 (Windows-1252) ou
 // nem declara — nunca UTF-8. Decodificar como UTF-8 direto corrompe silenciosamente
@@ -40,32 +66,46 @@ function contextoTransacao(indice, fitid) {
   return fitid ? `${linha} (FITID ${fitid})` : linha;
 }
 
-function parseData(dtposted, contexto) {
+function parseData(dtposted, contexto, indice) {
+  const transacao = primeiraMaiuscula(transacaoNoArquivo(indice));
   const digitos = (dtposted || "").match(/^(\d{4})(\d{2})(\d{2})/);
   if (!digitos) {
-    throw new OfxParseError(`DTPOSTED inválido ou ausente ${contexto}: "${dtposted ?? ""}"`);
+    throw new OfxParseError(
+      `DTPOSTED inválido ou ausente ${contexto}: "${dtposted ?? ""}"`,
+      `${transacao} está sem data ou com a data em formato inválido. ${REEXPORTAR}`,
+    );
   }
   const [, ano, mes, dia] = digitos;
   const iso = `${ano}-${mes}-${dia}`;
   if (!dataIsoValida(iso)) {
-    throw new OfxParseError(`DTPOSTED inexistente no calendário ${contexto}: "${dtposted}"`);
+    throw new OfxParseError(
+      `DTPOSTED inexistente no calendário ${contexto}: "${dtposted}"`,
+      `${transacao} tem uma data que não existe no calendário (${dia}/${mes}/${ano}). ${REEXPORTAR}`,
+    );
   }
   return iso;
 }
 
-function parseValor(trnamt, contexto) {
+function parseValor(trnamt, contexto, indice) {
+  const transacao = primeiraMaiuscula(transacaoNoArquivo(indice));
   if (trnamt === null || trnamt === undefined || trnamt === "") {
-    throw new OfxParseError(`TRNAMT ausente ${contexto}`);
+    throw new OfxParseError(`TRNAMT ausente ${contexto}`, `${transacao} está sem valor. ${REEXPORTAR}`);
   }
   const valor = Number(trnamt.replace(",", "."));
   if (!Number.isFinite(valor)) {
-    throw new OfxParseError(`TRNAMT inválido ${contexto}: "${trnamt}"`);
+    throw new OfxParseError(
+      `TRNAMT inválido ${contexto}: "${trnamt}"`,
+      `${transacao} tem um valor que não é um número (${trnamt}). ${REEXPORTAR}`,
+    );
   }
   // A coluna guarda o absoluto. Compara em centavos, como o lançamento contábil:
   // 1e15 * 100 não cabe em inteiro seguro e também estoura o NUMERIC(15,2).
   const centavos = Math.round(Math.abs(valor) * 100);
   if (!Number.isSafeInteger(centavos) || centavos / 100 > VALOR_MAXIMO) {
-    throw new OfxParseError(`TRNAMT fora da faixa ${contexto}: "${trnamt}"`);
+    throw new OfxParseError(
+      `TRNAMT fora da faixa ${contexto}: "${trnamt}"`,
+      `${transacao} tem um valor acima do máximo aceito (R$ ${VALOR_MAXIMO_TEXTO}). Confira o arquivo exportado.`,
+    );
   }
   // A coluna é NUMERIC(15,2): decide pelo valor já em centavos, senão 0.004 passaria por
   // "diferente de zero" e seria gravado como 0.00.
@@ -83,7 +123,7 @@ function normalizarIdentidade(valor) {
 // MEMO (ou NAME, se o MEMO vier vazio) vira transacoes_extrato.descricao.
 // Acima do teto o arquivo inteiro é recusado, no mesmo caminho de DTPOSTED
 // e TRNAMT: não trunca, porque o contador usa esse texto para reconhecer a linha.
-function descricaoDaTransacao(memo, name, contexto) {
+function descricaoDaTransacao(memo, name, contexto, indice) {
   const memoLimpo = (memo || "").trim();
   const nameLimpo = (name || "").trim();
   const texto = memoLimpo || nameLimpo;
@@ -91,6 +131,7 @@ function descricaoDaTransacao(memo, name, contexto) {
     const campo = memoLimpo ? "MEMO" : "NAME";
     throw new OfxParseError(
       `${campo} acima do limite ${contexto}: ${texto.length} caracteres (máximo ${DESCRICAO_MAXIMO})`,
+      `A descrição d${transacaoNoArquivo(indice)} tem ${formatarInteiro(texto.length)} caracteres; o máximo aceito é ${formatarInteiro(DESCRICAO_MAXIMO)}. Confira o arquivo exportado.`,
     );
   }
   return texto || null;
@@ -101,17 +142,26 @@ function descricaoDaTransacao(memo, name, contexto) {
 // em qualquer inconsistência — o chamador deve tratar isso como 422.
 export function parseOfx(conteudo) {
   if (typeof conteudo !== "string" || !/<OFX>/i.test(conteudo)) {
-    throw new OfxParseError("Arquivo não parece ser um OFX válido (tag <OFX> não encontrada)");
+    throw new OfxParseError(
+      "Arquivo não parece ser um OFX válido (tag <OFX> não encontrada)",
+      `O arquivo enviado não é um extrato OFX. ${REEXPORTAR}`,
+    );
   }
 
   const blocosTransacao = conteudo.match(/<STMTTRN>[\s\S]*?<\/STMTTRN>/gi);
   if (!blocosTransacao || blocosTransacao.length === 0) {
-    throw new OfxParseError("Nenhuma transação (<STMTTRN>) encontrada no arquivo");
+    throw new OfxParseError(
+      "Nenhuma transação (<STMTTRN>) encontrada no arquivo",
+      "O extrato não tem nenhuma transação. Confira se o período exportado no internet banking tem movimentações.",
+    );
   }
 
   const bankId = extrairCampoOfx(conteudo, "BANKID") || extrairCampoOfx(conteudo, "BRANCHID");
   if (!bankId) {
-    throw new OfxParseError("Cabeçalho do banco (BANKID/BRANCHID) não encontrado");
+    throw new OfxParseError(
+      "Cabeçalho do banco (BANKID/BRANCHID) não encontrado",
+      `O extrato não informa de qual banco é. ${REEXPORTAR}`,
+    );
   }
   const acctId = extrairCampoOfx(conteudo, "ACCTID");
 
@@ -125,14 +175,14 @@ export function parseOfx(conteudo) {
     const trntype = extrairCampoOfx(bloco, "TRNTYPE");
     const contexto = contextoTransacao(indice, fitid);
 
-    const valorNumerico = parseValor(trnamt, contexto);
+    const valorNumerico = parseValor(trnamt, contexto, indice);
     // Linha informativa do banco: não é movimentação, não há o que conciliar.
     if (valorNumerico === 0) {
       ignoradasValorZero += 1;
       return null;
     }
     const tipo = valorNumerico > 0 ? "credito" : "debito";
-    const descricao = descricaoDaTransacao(memo, name, contexto);
+    const descricao = descricaoDaTransacao(memo, name, contexto, indice);
 
     if (trntype) {
       const esperado = tipo === "credito" ? "CREDIT" : "DEBIT";
@@ -144,7 +194,7 @@ export function parseOfx(conteudo) {
     }
 
     return {
-      data_lancamento: parseData(dtposted, contexto),
+      data_lancamento: parseData(dtposted, contexto, indice),
       valor: Math.abs(valorNumerico),
       tipo,
       descricao,
@@ -154,7 +204,10 @@ export function parseOfx(conteudo) {
 
   const validas = transacoes.filter(Boolean);
   if (validas.length === 0) {
-    throw new OfxParseError("Todas as transações do arquivo têm valor zero (TRNAMT = 0)");
+    throw new OfxParseError(
+      "Todas as transações do arquivo têm valor zero (TRNAMT = 0)",
+      "Todas as transações do extrato têm valor R$ 0,00: não há o que conciliar.",
+    );
   }
 
   // O banco não repete FITID na mesma conta: repetido no arquivo é arquivo inconsistente
@@ -163,7 +216,10 @@ export function parseOfx(conteudo) {
   for (const { id_banco } of validas) {
     if (!id_banco) continue;
     if (vistos.has(id_banco)) {
-      throw new OfxParseError(`FITID repetido no arquivo: "${id_banco}"`);
+      throw new OfxParseError(
+        `FITID repetido no arquivo: "${id_banco}"`,
+        `O extrato tem duas transações com o mesmo código de identificação do banco (${id_banco}). O arquivo pode ter sido editado. ${REEXPORTAR}`,
+      );
     }
     vistos.add(id_banco);
   }

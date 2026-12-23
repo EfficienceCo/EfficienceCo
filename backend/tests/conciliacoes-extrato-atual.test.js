@@ -100,6 +100,70 @@ function queueExtratoEncontrado(overrides = {}) {
 // ---------------------------------------------------------------------------
 
 describe("GET /conciliacoes/extrato", () => {
+  it("200 com extrato: null quando não há extrato processado no período", async () => {
+    queue("extratos_bancarios", "limit", { data: [], error: null });
+
+    const res = criarResposta();
+    await buscarExtratoAtual(reqBase(), res);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, { extrato: null });
+  });
+
+  it("extrato livre volta com conciliacao: null e a contagem de transações", async () => {
+    queueExtratoEncontrado();
+    queue("conciliacoes", "limit", { data: [], error: null });
+    queue("transacoes_extrato", "await", { data: [{ id: "t1" }, { id: "t2" }], error: null });
+
+    const res = criarResposta();
+    await buscarExtratoAtual(reqBase(), res);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, {
+      extrato: {
+        extrato_id: EXTRATO_ID,
+        banco: "Itaú",
+        conta: "1234",
+        total_transacoes: 2,
+        enviado_em: "2026-08-05T12:00:00.000Z",
+        conciliacao: null,
+      },
+    });
+  });
+
+  // FRONT-CONC-1 (#770): antes vinha { extrato: null } e a tela dizia "Nenhum extrato
+  // enviado para este período" ao lado da sessão concluída.
+  for (const status of ["concluida", "em_andamento"]) {
+    it(`extrato já conciliado (${status}) volta com a conciliação, não como null (#770)`, async () => {
+      queueExtratoEncontrado();
+      queue("conciliacoes", "limit", {
+        data: [{ id: "cccccccc-cccc-cccc-cccc-cccccccccccc", status, criado_em: "2026-08-06T10:00:00.000Z" }],
+        error: null,
+      });
+      queue("transacoes_extrato", "await", { data: [{ id: "t1" }], error: null });
+
+      const res = criarResposta();
+      await buscarExtratoAtual(reqBase(), res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.extrato.extrato_id, EXTRATO_ID);
+      assert.equal(res.body.extrato.total_transacoes, 1);
+      assert.deepEqual(res.body.extrato.conciliacao, {
+        id: "cccccccc-cccc-cccc-cccc-cccccccccccc",
+        status,
+        criado_em: "2026-08-06T10:00:00.000Z",
+      });
+    });
+  }
+
+  it("a busca da conciliação do extrato não filtra por status nem sai do cliente", async () => {
+    queueExtratoEncontrado();
+    queue("conciliacoes", "limit", { data: [], error: null });
+
+    await buscarExtratoAtual(reqBase(), criarResposta());
+    assert.deepEqual(chamadasEq.get("conciliacoes"), [["extrato_id", EXTRATO_ID]]);
+    assert.ok(
+      chamadasEq.get("extratos_bancarios").some(([coluna, valor]) => coluna === "cliente_id" && valor === CLIENTE_A),
+      "extrato filtrado pelo cliente do token",
+    );
+  });
 
   it("500 quando falha a busca do extrato", async () => {
     queue("extratos_bancarios", "limit", { data: null, error: { message: "falha" } });
