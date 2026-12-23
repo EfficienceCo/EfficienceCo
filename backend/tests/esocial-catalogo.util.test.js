@@ -63,10 +63,10 @@ describe("CATALOGO_ESOCIAL — códigos válidos", () => {
 
 describe("CATALOGO_ESOCIAL — geradorDisponivel (via registro EVENTOS)", () => {
   // Só códigos presentes em EVENTOS têm gerador de XML: S-2200 (#375),
-  // S-2299 e S-1200 (#648), S-2230, S-2205 e S-2206 (#798). A flag `geradorDisponivel` do front só liga
+  // S-2299 e S-1200 (#648), S-2230, S-2205, S-2206 e S-2298 (#798). A flag `geradorDisponivel` do front só liga
   // quando o wizard ganha o formulário do evento — hoje só o S-2200.
-  const COM_GERADOR = new Set(["S-2200", "S-2205", "S-2206", "S-2230", "S-2299", "S-1200"]);
-  it("só S-2200, S-2205, S-2206, S-2230, S-2299 e S-1200 têm gerador disponível", () => {
+  const COM_GERADOR = new Set(["S-2200", "S-2205", "S-2206", "S-2230", "S-2298", "S-2299", "S-1200"]);
+  it("só S-2200, S-2205, S-2206, S-2230, S-2298, S-2299 e S-1200 têm gerador disponível", () => {
     for (const codigo of Object.keys(CATALOGO_ESOCIAL)) {
       const disponivel = eventoSuportado(codigo);
       assert.equal(

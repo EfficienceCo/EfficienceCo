@@ -1,0 +1,22 @@
+# Validação do S-2298 contra o XSD oficial (#798)
+
+Executada em 22/12/2026. Mesmo pacote e método de `validacao-s2230-xsd.md`,
+arquivo `evtReintegr.xsd`. Regras condicionais: leiaute S-1.3 NT 08/2026,
+evento S-2298
+(<https://www.gov.br/esocial/pt-br/documentacao-tecnica/leiautes-esocial-versao-s-1-3-nt-08-2026/index.html>).
+
+Três XML (decisão judicial, anistia, outros), com assinatura sintética: 3 sem erro.
+`nrLeiAnistia` segue o padrão `\w{5,13}` do XSD: número e ano sem pontuação.
+
+## Limitações
+
+- Só evento original.
+- Os tipos 3 a 6 exigem declarante da administração pública; a natureza jurídica
+  não é cadastrada, quem confere é o governo.
+
+## Atenção: assinatura real
+
+`assinarXmlEvento` coloca `<Signature>` dentro do elemento do evento; o XSD a
+exige depois dele, dentro de `<eSocial>`. Com certificado de teste, o XML assinado
+é reprovado no XSD (já acontece na `main`, com o S-2200). A validação acima não
+cobre esse caminho.

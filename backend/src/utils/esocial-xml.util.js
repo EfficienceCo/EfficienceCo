@@ -1894,14 +1894,96 @@ function montarEstatutarioAlterado(e = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// S-2298 — Reintegração / Outros Provimentos
+// ---------------------------------------------------------------------------
+const RAIZ_S2298 = "evtReintegr";
+
+/**
+ * Gera o XML do evento S-2298. Só original (indRetif=1).
+ *
+ * @param {object} dados
+ *   { empregador: { tpInsc:1|2, nrInsc }, cpf, matricula,
+ *     tpReint: 1 judicial | 2 anistia | 3..6 só administração pública | 9 outros,
+ *     numeroProcesso? (20 dígitos, só e sempre com tpReint=1),
+ *     leiAnistia? (5 a 13 letras/números sem pontuação, só e sempre com tpReint=2),
+ *     dataDesligamento (só para conferir a ordem das datas),
+ *     dataRetorno, dataEfeito (início dos efeitos financeiros),
+ *     ambiente?, verProc?, dataHoraGeracao?, sequencial? }
+ * @returns {string} XML do evento.
+ */
+export function gerarXmlS2298(dados) {
+  const ctx = "dadosReintegracao";
+  if (!dados || typeof dados !== "object") {
+    throw new ErroXmlESocial("dados da reintegração são obrigatórios");
+  }
+  exigir(
+    dados,
+    [
+      "empregador.tpInsc", "empregador.nrInsc", "cpf", "matricula", "tpReint",
+      "dataDesligamento", "dataRetorno", "dataEfeito",
+    ],
+    ctx,
+  );
+  const { id, tpAmb, verProc, ideEmpregador } = prepararCabecalho(dados, ctx);
+  const tpReint = validarDominio("tpReint", dados.tpReint, new Set([1, 2, 3, 4, 5, 6, 9]), ctx);
+
+  for (const [campo, tipo] of [["numeroProcesso", 1], ["leiAnistia", 2]]) {
+    if (tpReint === tipo) exigir(dados, [campo], ctx);
+    else if (!ehVazio(dados[campo])) throw new ErroXmlESocial(`${ctx}.${campo} só vale para tpReint=${tipo}`);
+  }
+  const nrProcJud = tpReint === 1 ? soDigitos(dados.numeroProcesso) : undefined;
+  if (tpReint === 1 && nrProcJud.length !== 20) {
+    throw new ErroXmlESocial(`${ctx}.numeroProcesso deve conter 20 dígitos`);
+  }
+
+  // XSD: \w{5,13} — número e ano sem pontuação (ex.: 88781994).
+  const nrLeiAnistia = tpReint === 2 ? String(dados.leiAnistia) : undefined;
+  if (tpReint === 2 && !/^[A-Za-z0-9]{5,13}$/.test(nrLeiAnistia)) {
+    throw new ErroXmlESocial(`${ctx}.leiAnistia deve ter de 5 a 13 letras ou números, sem pontuação`);
+  }
+
+  const dtDeslig = formatarData(dados.dataDesligamento);
+  const dtEfetRetorno = formatarData(dados.dataRetorno);
+  const dtEfeito = formatarData(dados.dataEfeito);
+  const limite = new Date(dados.dataHoraGeracao ?? Date.now());
+  limite.setUTCDate(limite.getUTCDate() + 30);
+  if (dtEfetRetorno <= dtDeslig) {
+    throw new ErroXmlESocial(`${ctx}.dataRetorno deve ser posterior ao desligamento`);
+  }
+  if (dtEfetRetorno > formatarData(limite)) {
+    throw new ErroXmlESocial(`${ctx}.dataRetorno não pode passar de 30 dias no futuro`);
+  }
+  if (dtEfeito <= dtDeslig || dtEfeito > dtEfetRetorno) {
+    throw new ErroXmlESocial(`${ctx}.dataEfeito deve ser posterior ao desligamento e até a data do retorno`);
+  }
+
+  const corpo = {
+    ideEvento: { indRetif: 1, tpAmb, procEmi: PROC_EMI_APP_EMPREGADOR, verProc },
+    ideEmpregador,
+    ideVinculo: {
+      cpfTrab: validarCpf(dados.cpf, `${ctx}.cpf`),
+      matricula: validarTexto(dados.matricula, `${ctx}.matricula`, 30, { naoBranco: false }),
+    },
+    infoReintegr: {
+      tpReint,
+      nrProcJud,
+      nrLeiAnistia,
+      dtEfetRetorno,
+      dtEfeito,
+    },
+  };
+
+  return montarEnvelope({ raiz: RAIZ_S2298, xmlns: xmlnsEvento(RAIZ_S2298), id, corpo });
+}
+
+// ---------------------------------------------------------------------------
 // Registro de eventos + dispatcher genérico
 // ---------------------------------------------------------------------------
-// Implementados: S-2200 (#375), S-2299 e S-1200 (#648), S-2230, S-2205 e S-2206 (#798). Os demais códigos
+// Implementados: S-2200 (#375), S-2299 e S-1200 (#648), S-2230, S-2205, S-2206 e S-2298 (#798). Os demais códigos
 // existem no catálogo (ES-4) mas ainda não têm gerador — ES-7 deve tratar
 // isso como "evento não suportado ainda" (não como erro de entrada do usuário).
 //
 // PRÓXIMAS ITERAÇÕES (cada uma uma task incremental):
-//   Grupo 2: S-2298
 //   Grupo 3: S-2210, S-2220, S-2240
 //   Grupo 4: S-1210, S-1299
 // ---------------------------------------------------------------------------
@@ -1911,6 +1993,7 @@ export const EVENTOS = {
   "S-2205": { raiz: RAIZ_S2205, versao: VERSAO_LEIAUTE, gerar: gerarXmlS2205 },
   "S-2206": { raiz: RAIZ_S2206, versao: VERSAO_LEIAUTE, gerar: gerarXmlS2206 },
   "S-2230": { raiz: RAIZ_S2230, versao: VERSAO_LEIAUTE, gerar: gerarXmlS2230 },
+  "S-2298": { raiz: RAIZ_S2298, versao: VERSAO_LEIAUTE, gerar: gerarXmlS2298 },
   "S-2299": { raiz: RAIZ_S2299, versao: VERSAO_LEIAUTE, gerar: gerarXmlS2299 },
   "S-1200": { raiz: RAIZ_S1200, versao: VERSAO_LEIAUTE, gerar: gerarXmlS1200 },
 };

@@ -191,13 +191,13 @@ describe("criarRascunho", () => {
     assert.equal(res.statusCode, 404);
   });
 
-  it("422 EVENTO_NAO_SUPORTADO para um código catalogado sem gerador (S-2298)", async () => {
+  it("422 EVENTO_NAO_SUPORTADO para um código catalogado sem gerador (S-2210)", async () => {
     queue("clientes", "maybeSingle", { data: { esocial_configurado: true }, error: null });
     queue("funcionarios", "maybeSingle", { data: { id: FUNC_ID }, error: null });
 
     const req = {
       usuario: usuarioCliente,
-      body: { tipoEvento: "S-2298", funcionarioId: FUNC_ID, dadosFormulario: { qualquer: "coisa" } },
+      body: { tipoEvento: "S-2210", funcionarioId: FUNC_ID, dadosFormulario: { qualquer: "coisa" } },
     };
     const res = criarResposta();
     await criarRascunho(req, res);
