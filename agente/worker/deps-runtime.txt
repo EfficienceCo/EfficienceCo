@@ -1,6 +1,6 @@
 # Nomes de import, nao de pacote pip. Pillow -> PIL, python-dotenv -> dotenv.
 # run-worker-dev.cmd e build/build.sh leem este arquivo.
-# requirements.txt e o que o pip instala. python-docx entra via docxtpl (import docx).
+# requirements.txt e o que o pip instala. python-docx entra via docform (import docx).
 # pyinstaller e pytest ficam so no requirements: nao sao import do worker em runtime.
 pdfplumber
 pytesseract
@@ -11,7 +11,7 @@ openpyxl
 matplotlib
 torch
 torchvision
-docxtpl
+docform
 docx
 requests
 watchdog
