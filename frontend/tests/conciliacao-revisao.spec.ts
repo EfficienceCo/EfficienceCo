@@ -153,7 +153,7 @@ test.describe('Conciliação bancária — tela de revisão (/dashboard/concilia
     const secaoSemPar = secaoPorTitulo(page, 'Sem par');
 
     // Seção automática: colapsada por padrão, expande para conferir o match real.
-    await secaoAutomatico.getByRole('button', { name: 'Ver matches' }).click();
+    await secaoAutomatico.getByRole('button', { name: 'Ver pares' }).click();
     await expect(
       secaoAutomatico.getByRole('row', { name: /AUTOMATICO TRANSACAO 332.*R\$\s?1\.111,11/ }),
     ).toBeVisible();
@@ -182,7 +182,7 @@ test.describe('Conciliação bancária — tela de revisão (/dashboard/concilia
     await expect(page.getByText(new RegExp(`^${conciliadasAntes + 1} de \\d+ transações conciliadas`))).toBeVisible();
     await expect(secaoProvavel.getByRole('row', { name: /PROVAVEL TRANSACAO A 332/ })).not.toBeVisible();
     await expect(secaoProvavel.getByText('1 sem decisão')).toBeVisible();
-    await secaoAutomatico.getByRole('button', { name: 'Ver matches' }).click();
+    await secaoAutomatico.getByRole('button', { name: 'Ver pares' }).click();
     await expect(
       secaoAutomatico.getByRole('row', { name: /PROVAVEL TRANSACAO A 332/ }),
     ).toBeVisible();
@@ -270,7 +270,7 @@ test.describe('Conciliação bancária — tela de revisão (/dashboard/concilia
     );
 
     const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Download Relatório' }).click();
+    await page.getByRole('button', { name: 'Baixar relatório (PDF)' }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(/^conciliacao-2022-02-.+\.pdf$/);
   });
