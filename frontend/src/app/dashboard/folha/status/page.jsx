@@ -105,12 +105,13 @@ function obterStatusMeta(status) {
 function obterStatusEfetivo(processamento) {
   const status = normalizarStatus(processamento.status) || 'pendente';
 
-  if (status !== 'concluido') {
-    return status;
+  // A API devolve status 'erro' com saida_status 'erro' quando só a geração dos PDFs falhou (#759).
+  if (processamento.saida_status === 'erro' && ['erro', 'concluido'].includes(status)) {
+    return 'concluido_com_falha';
   }
 
-  if (processamento.saida_status === 'erro') {
-    return 'concluido_com_falha';
+  if (status !== 'concluido') {
+    return status;
   }
 
   const esperado = processamento.total_arquivos_esperado;
@@ -825,7 +826,7 @@ function ProcessamentoCard({ processamento, baixandoArquivo, onBaixar, tentandoN
     (statusNormalizado === 'erro' || saidaComErro) &&
     Boolean(processamento.motivo_erro || processamento.erros_planilha?.length);
   const estaTentandoNovamente = tentandoNovamente === processamento.id;
-  const baixavel = statusNormalizado === 'concluido' || statusNormalizado === 'concluido_com_falha';
+  const baixavel = statusNormalizado === 'concluido';
   const arquivosDisponiveis = baixavel ? processamento.arquivos : [];
 
   return (
@@ -1315,12 +1316,7 @@ function StatusFolhaContent() {
                   const mostrarMotivoErro =
                     (statusNormalizado === 'erro' || saidaComErro) &&
                     Boolean(processamento.motivo_erro || processamento.erros_planilha?.length);
-                  const baixavel =
-                    statusNormalizado === 'concluido' || statusNormalizado === 'concluido_com_falha';
-                  // Não gatear por saidaComErro aqui: a geração é idempotente por item
-                  // (folha.controller.js pula holerite/relatório já gerado), então uma
-                  // falha parcial pode conviver com arquivos já gerados com sucesso —
-                  // escondê-los tornaria download indisponível pra algo que já existe.
+                  const baixavel = statusNormalizado === 'concluido';
                   const arquivosDisponiveis = baixavel ? processamento.arquivos : [];
                   const estaTentandoNovamente = tentandoNovamente === processamento.id;
 
