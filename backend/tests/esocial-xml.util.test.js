@@ -722,8 +722,8 @@ describe("gerarXmlEvento — dispatcher para ES-7", () => {
   });
 
   it("evento do catálogo ainda sem gerador lança erro claro (não é erro do usuário)", () => {
-    assert.ok(!eventoSuportado("S-2205"));
-    assert.throws(() => gerarXmlEvento("S-2205", {}, {}), /ainda não tem gerador/);
+    assert.ok(!eventoSuportado("S-2206"));
+    assert.throws(() => gerarXmlEvento("S-2206", {}, {}), /ainda não tem gerador/);
   });
 
   it("código fora do catálogo lança 'desconhecido'", () => {

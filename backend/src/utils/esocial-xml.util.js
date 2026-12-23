@@ -520,10 +520,14 @@ function montarTrabalhador(f) {
     dependente: Array.isArray(f.dependentes) && f.dependentes.length
       ? f.dependentes.map(montarDependente)
       : undefined,
-    contato: f.contato
-      ? { fonePrinc: soDigitos(f.contato.telefone) || undefined, emailPrinc: f.contato.email }
-      : undefined,
+    contato: montarContato(f.contato),
   };
+}
+
+function montarContato(contato) {
+  return contato
+    ? { fonePrinc: soDigitos(contato.telefone) || undefined, emailPrinc: contato.email }
+    : undefined;
 }
 
 // Grupo {nascimento} do XSD S-1.3 (T_nascimento) é só dtNascto/paisNascto/
@@ -1589,20 +1593,165 @@ function montarInicioAfastamento(dados, codCateg, ideEmpregador) {
 }
 
 // ---------------------------------------------------------------------------
+// S-2205 — Alteração de Dados Cadastrais do Trabalhador
+// ---------------------------------------------------------------------------
+const RAIZ_S2205 = "evtAltCadastral";
+const CAMPOS_DEFICIENCIA = {
+  fisica: "defFisica", visual: "defVisual", auditiva: "defAuditiva",
+  mental: "defMental", intelectual: "defIntelectual", reabilitado: "reabReadap",
+};
+
+/**
+ * Gera o XML do evento S-2205. Leva o cadastro inteiro como fica depois da
+ * alteração, não só o que mudou. Só original (indRetif=1).
+ *
+ * @param {object} dados
+ *   { empregador: { tpInsc:1|2, nrInsc }, cpf, tpRegPrev: 1|2|3|4 (do vínculo),
+ *     tpRegTrab?: 1|2, dataAlteracao,
+ *     funcionario: { nome, sexo "M"|"F", racaCor 1..5, grauInstr "01".."12",
+ *       estadoCivil? 1..5, nomeSocial?, paisNacionalidade? ("105"),
+ *       endereco (mesmo formato do S-2200; dispensado se tpRegPrev=4),
+ *       imigrante?: { condicaoIngresso 1..7, tempoResidencia? 1|2 } (só estrangeiro),
+ *       deficiencia?: { fisica, visual, auditiva, mental, intelectual, reabilitado
+ *         (todos S/N), cota? (CLT, alteração antes de 2026-10-26), observacao? },
+ *       dependentes? (mesmo formato do S-2200), contato?: { telefone, email } },
+ *     ambiente?, verProc?, dataHoraGeracao?, sequencial? }
+ * @returns {string} XML do evento.
+ */
+// shortcut: só endereço no Brasil; incluir <exterior> quando houver trabalhador residente fora.
+export function gerarXmlS2205(dados) {
+  const ctx = "dadosAlteracao";
+  if (!dados || typeof dados !== "object") {
+    throw new ErroXmlESocial("dados da alteração cadastral são obrigatórios");
+  }
+  exigir(
+    dados,
+    [
+      "empregador.tpInsc", "empregador.nrInsc", "cpf", "tpRegPrev", "dataAlteracao",
+      "funcionario.nome", "funcionario.sexo", "funcionario.racaCor", "funcionario.grauInstr",
+    ],
+    ctx,
+  );
+  const { id, tpAmb, verProc, ideEmpregador } = prepararCabecalho(dados, ctx);
+  const tpRegPrev = validarDominio("tpRegPrev", dados.tpRegPrev, new Set([1, 2, 3, 4]), ctx);
+  const hoje = new Date(dados.dataHoraGeracao ?? Date.now());
+  const limite = new Date(hoje);
+  limite.setUTCDate(limite.getUTCDate() + 180);
+  const dtAlteracao = formatarData(dados.dataAlteracao);
+  if (dtAlteracao > formatarData(limite)) {
+    throw new ErroXmlESocial(`${ctx}.dataAlteracao não pode passar de 180 dias no futuro`);
+  }
+
+  const f = dados.funcionario;
+  const racaCor = validarDominio("racaCor", f.racaCor, new Set([1, 2, 3, 4, 5, 6]), "funcionario");
+  if (racaCor === 6 && dtAlteracao >= "2024-04-22") {
+    throw new ErroXmlESocial("funcionario.racaCor 6 (não informado) não é aceito desde 2024-04-22");
+  }
+  if (!["M", "F"].includes(f.sexo)) throw new ErroXmlESocial('funcionario.sexo deve ser "M" ou "F"');
+  const grauInstr = String(f.grauInstr).padStart(2, "0");
+  validarDominio("grauInstr", grauInstr, new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]), "funcionario");
+
+  const paisNac = String(f.paisNacionalidade || "105");
+  if (paisNac === "105" && !ehVazio(f.imigrante)) {
+    throw new ErroXmlESocial("funcionario.imigrante só vale para nacionalidade estrangeira");
+  }
+  if (tpRegPrev !== 4) exigir(f, ["endereco"], "funcionario");
+
+  const dependentes = ehVazio(f.dependentes)
+    ? undefined
+    : validarLista(f.dependentes, "funcionario.dependentes", { max: 99 }).map((d) => {
+        // sexo do dependente: obrigatório e exclusivo do regime próprio (tpRegPrev=2).
+        if (tpRegPrev === 2) exigir(d, ["sexo"], "funcionario.dependentes[]");
+        else if (!ehVazio(d.sexo)) {
+          throw new ErroXmlESocial("funcionario.dependentes[].sexo só vale para tpRegPrev=2");
+        }
+        const montado = montarDependente(d);
+        if (montado.dtNascto > formatarData(hoje)) {
+          throw new ErroXmlESocial("funcionario.dependentes[].dataNascimento não pode ser futura");
+        }
+        return montado;
+      });
+
+  const corpo = {
+    ideEvento: { indRetif: 1, tpAmb, procEmi: PROC_EMI_APP_EMPREGADOR, verProc },
+    ideEmpregador,
+    ideTrabalhador: { cpfTrab: validarCpf(dados.cpf, `${ctx}.cpf`) },
+    alteracao: {
+      dtAlteracao,
+      dadosTrabalhador: {
+        nmTrab: validarTexto(f.nome, "funcionario.nome", 70, { min: 2 }),
+        sexo: f.sexo,
+        racaCor,
+        estCiv: ehVazio(f.estadoCivil)
+          ? undefined
+          : validarDominio("estadoCivil", f.estadoCivil, new Set([1, 2, 3, 4, 5]), "funcionario"),
+        grauInstr,
+        nmSoc: f.nomeSocial,
+        paisNac,
+        endereco: f.endereco ? montarEndereco(f.endereco) : undefined,
+        trabImig: ehVazio(f.imigrante) ? undefined : montarTrabImig(f.imigrante),
+        infoDeficiencia: ehVazio(f.deficiencia)
+          ? undefined
+          : montarDeficiencia(f.deficiencia, Number(dados.tpRegTrab) === 1 && dtAlteracao < "2026-10-26"),
+        dependente: dependentes,
+        contato: montarContato(f.contato),
+      },
+    },
+  };
+
+  return montarEnvelope({ raiz: RAIZ_S2205, xmlns: xmlnsEvento(RAIZ_S2205), id, corpo });
+}
+
+function montarTrabImig(t) {
+  const ctx = "funcionario.imigrante";
+  exigir(t, ["condicaoIngresso"], ctx);
+  return {
+    tmpResid: ehVazio(t.tempoResidencia)
+      ? undefined
+      : validarDominio("tempoResidencia", t.tempoResidencia, new Set([1, 2]), ctx),
+    condIng: validarDominio("condicaoIngresso", t.condicaoIngresso, new Set([1, 2, 3, 4, 5, 6, 7]), ctx),
+  };
+}
+
+function montarDeficiencia(d, exigeCota) {
+  const ctx = "funcionario.deficiencia";
+  exigir(d, Object.keys(CAMPOS_DEFICIENCIA), ctx);
+  const grupo = Object.fromEntries(
+    Object.entries(CAMPOS_DEFICIENCIA).map(([campo, tag]) => [tag, sn(d[campo])]),
+  );
+  if (exigeCota) exigir(d, ["cota"], ctx);
+  else if (!ehVazio(d.cota)) {
+    throw new ErroXmlESocial(`${ctx}.cota só vale para CLT com alteração anterior a 2026-10-26`);
+  }
+  const infoCota = exigeCota ? sn(d.cota) : undefined;
+  if (infoCota === "S" && !Object.values(grupo).includes("S")) {
+    throw new ErroXmlESocial(`${ctx}.cota exige ao menos uma deficiência ou reabilitação`);
+  }
+  return {
+    ...grupo,
+    infoCota,
+    observacao: ehVazio(d.observacao)
+      ? undefined
+      : validarTexto(d.observacao, `${ctx}.observacao`, 255, { inicioNaoBranco: true }),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Registro de eventos + dispatcher genérico
 // ---------------------------------------------------------------------------
-// Implementados: S-2200 (#375), S-2299 e S-1200 (#648), S-2230 (#798). Os demais códigos
+// Implementados: S-2200 (#375), S-2299 e S-1200 (#648), S-2230 e S-2205 (#798). Os demais códigos
 // existem no catálogo (ES-4) mas ainda não têm gerador — ES-7 deve tratar
 // isso como "evento não suportado ainda" (não como erro de entrada do usuário).
 //
 // PRÓXIMAS ITERAÇÕES (cada uma uma task incremental):
-//   Grupo 2: S-2205, S-2206, S-2298
+//   Grupo 2: S-2206, S-2298
 //   Grupo 3: S-2210, S-2220, S-2240
 //   Grupo 4: S-1210, S-1299
 // ---------------------------------------------------------------------------
 
 export const EVENTOS = {
   "S-2200": { raiz: RAIZ_S2200, versao: VERSAO_LEIAUTE, gerar: gerarXmlS2200 },
+  "S-2205": { raiz: RAIZ_S2205, versao: VERSAO_LEIAUTE, gerar: gerarXmlS2205 },
   "S-2230": { raiz: RAIZ_S2230, versao: VERSAO_LEIAUTE, gerar: gerarXmlS2230 },
   "S-2299": { raiz: RAIZ_S2299, versao: VERSAO_LEIAUTE, gerar: gerarXmlS2299 },
   "S-1200": { raiz: RAIZ_S1200, versao: VERSAO_LEIAUTE, gerar: gerarXmlS1200 },
