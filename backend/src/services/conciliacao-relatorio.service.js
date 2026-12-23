@@ -15,7 +15,7 @@ function formatarDataBR(dataIso) {
   return `${dia}/${mes}/${ano}`;
 }
 
-function formatarDataHora(data) {
+export function formatarDataHora(data) {
   const dia = String(data.getDate()).padStart(2, "0");
   const mes = String(data.getMonth() + 1).padStart(2, "0");
   const ano = data.getFullYear();
@@ -24,7 +24,7 @@ function formatarDataHora(data) {
   return `${dia}/${mes}/${ano} ${hora}:${minuto}`;
 }
 
-function documentoParaBuffer(montarConteudo) {
+export function documentoParaBuffer(montarConteudo) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 50 });
     const chunks = [];
@@ -124,7 +124,7 @@ function fecharSegmentoTabela(doc, x, yTopo, yFim, colunas) {
 // Título de seção + tabela com paginação própria (quebra de página redesenha o
 // header da tabela no topo da nova página). Usado 2x (matches e itens sem par)
 // com o mesmo mecanismo, só mudando colunas/linhas.
-function desenharTabela(doc, { x0, larguraUtil, limiteInferior }, y, titulo, colunas, linhas) {
+export function desenharTabela(doc, { x0, larguraUtil, limiteInferior }, y, titulo, colunas, linhas) {
   doc.font("Helvetica-Bold").fontSize(10).fillColor("black").text(titulo, x0, y, { width: larguraUtil });
   y += 16;
 

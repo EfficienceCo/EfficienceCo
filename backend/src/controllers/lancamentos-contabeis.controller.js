@@ -108,6 +108,35 @@ function responderCamposInvalidos(res, campos) {
   return res.status(400).json({ erro: Object.values(campos).join("; "), campos });
 }
 
+const CAMPOS_CONTA = ["conta_debito_id", "conta_credito_id"];
+
+// Partida dobrada: as duas contas vêm juntas, são diferentes, analíticas e do cliente.
+async function validarContas(body, clienteId) {
+  const ids = CAMPOS_CONTA.map((campo) => body[campo]);
+  if (!ids.every(ehUuid) || ids[0] === ids[1]) {
+    return { status: 400, erro: "conta_debito_id e conta_credito_id devem ser duas contas diferentes" };
+  }
+  const { data, error } = await supabase
+    .from("plano_contas").select("id").eq("cliente_id", clienteId).eq("analitica", true).in("id", ids);
+  if (error) {
+    console.error("[lancamentos-contabeis.controller] Erro ao validar contas:", error.message);
+    return { status: 500, erro: "Erro ao validar as contas" };
+  }
+  if (data.length !== 2) {
+    return { status: 422, erro: "Conta inexistente no plano do cliente ou sintética" };
+  }
+  return { valores: { conta_debito_id: ids[0], conta_credito_id: ids[1] } };
+}
+
+const informouContas = (body) => CAMPOS_CONTA.some((campo) => body[campo] !== undefined);
+
+// Trigger da migration 116.
+function responderCompetenciaFechada(res, error) {
+  if (!error.message?.includes("competencia_fechada")) return false;
+  res.status(409).json({ erro: "Competência fechada: reabra o balancete antes de alterar lançamentos" });
+  return true;
+}
+
 // GET usa clienteId (camelCase) — mesmo padrão do dashboard em lancamentos-fiscais.controller.js.
 function resolverClienteIdQuery(req) {
   if (req.usuario?.perfil === PERFIS.ADMIN_EFFICIENCE) {
@@ -139,9 +168,17 @@ export async function criarLancamentoContabil(req, res) {
     return res.status(404).json({ erro: "Cliente não encontrado" });
   }
 
+  let contas = {};
+  if (informouContas(req.body)) {
+    const resultado = await validarContas(req.body, cliente_id);
+    if (resultado.erro) return res.status(resultado.status).json({ erro: resultado.erro });
+    contas = resultado.valores;
+  }
+
   const { data, error } = await supabase
     .from("lancamentos_contabeis")
     .insert({
+      ...contas,
       cliente_id,
       data_lancamento,
       valor,
@@ -154,6 +191,7 @@ export async function criarLancamentoContabil(req, res) {
     .single();
 
   if (error) {
+    if (responderCompetenciaFechada(res, error)) return;
     console.error("[lancamentos-contabeis.controller] Erro ao registrar lançamento:", error.message);
     return res.status(500).json({ erro: "Erro ao registrar lançamento contábil" });
   }
@@ -218,7 +256,9 @@ export async function atualizarLancamentoContabil(req, res) {
     return res.status(404).json({ erro: "Lançamento contábil não encontrado" });
   }
 
-  if (lancamento.conciliado) {
+  // Conciliado aceita só a classificação contábil, que não mexe no que foi conciliado.
+  const soContas = informouContas(req.body) && Object.keys(req.body).every((c) => CAMPOS_CONTA.includes(c));
+  if (lancamento.conciliado && !soContas) {
     return res.status(409).json({ erro: "Lançamento já conciliado não pode ser alterado" });
   }
 
@@ -235,6 +275,11 @@ export async function atualizarLancamentoContabil(req, res) {
 
   const updates = { ...valores };
   if (tipo !== undefined) updates.tipo = tipo;
+  if (informouContas(req.body)) {
+    const resultado = await validarContas(req.body, lancamento.cliente_id);
+    if (resultado.erro) return res.status(resultado.status).json({ erro: resultado.erro });
+    Object.assign(updates, resultado.valores);
+  }
 
   if (Object.keys(updates).length === 0) {
     return res.status(400).json({ erro: "Nenhum campo para atualizar" });
@@ -248,6 +293,7 @@ export async function atualizarLancamentoContabil(req, res) {
     .single();
 
   if (error) {
+    if (responderCompetenciaFechada(res, error)) return;
     console.error("[lancamentos-contabeis.controller] Erro ao atualizar lançamento:", error.message);
     return res.status(500).json({ erro: "Erro ao atualizar lançamento contábil" });
   }
@@ -281,6 +327,7 @@ export async function deletarLancamentoContabil(req, res) {
   const { error } = await supabase.from("lancamentos_contabeis").delete().eq("id", id);
 
   if (error) {
+    if (responderCompetenciaFechada(res, error)) return;
     // 23503 = foreign_key_violation: lançamento é referenciado por
     // pares_conciliacao (participou de alguma conciliação, mesmo sem ter
     // ficado conciliado=true — ex.: um item que caiu em "sem par"). Não dá

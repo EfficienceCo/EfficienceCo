@@ -23,6 +23,8 @@ import conciliacoesRoutes from "./routes/conciliacoes.routes.js";
 import eficienciaRoutes from "./routes/eficiencia.routes.js";
 import apuracoesRoutes from "./routes/apuracoes.routes.js";
 import certificadosRoutes from "./routes/certificados.routes.js";
+import planoContasRoutes from "./routes/plano-contas.routes.js";
+import balancetesRoutes from "./routes/balancetes.routes.js";
 import { tratarErro } from "./middlewares/erro.middleware.js";
 
 console.log("[app.js] Criando instancia do app...");
@@ -104,6 +106,9 @@ console.log("[app.js] Rota /apuracoes registrada");
 
 app.use("/certificados", certificadosRoutes);
 console.log("[app.js] Rota /certificados registrada");
+
+app.use("/plano-contas", planoContasRoutes);
+app.use("/balancetes", balancetesRoutes);
 
 app.use(tratarErro);
 
