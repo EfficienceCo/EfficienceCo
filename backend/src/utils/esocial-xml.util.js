@@ -1377,20 +1377,233 @@ function montarInfoComplCont(c, ctx) {
 }
 
 // ---------------------------------------------------------------------------
+// S-2230 — Afastamento Temporário (início, término/retorno ou os dois)
+// ---------------------------------------------------------------------------
+const RAIZ_S2230 = "evtAfastTemp";
+
+// Tabela 18 (leiaute S-1.3 NT 08/2026): código -> [início, término, categorias].
+// Sem categorias = todas. "1XX" casa pelo primeiro dígito.
+const TABELA_18 = {
+  "01": ["2014-01-01"], "03": ["2014-01-01"],
+  "05": ["2014-01-01", null, "3XX 410"], "06": ["2014-01-01", null, "1XX 3XX"],
+  "07": ["2014-01-01"], "08": ["2014-01-01", "2021-07-18"],
+  10: ["2014-01-01", null, "3XX 410"], 11: ["2014-01-01"],
+  12: ["2014-01-01", null, "1XX"], 13: ["2014-01-01", null, "1XX 3XX"],
+  14: ["2014-01-01", "2022-03-09", "1XX 301 302 303 306 307 309 310 312 314"],
+  15: ["2014-01-01"], 16: ["2014-01-01"], 17: ["2014-01-01"], 18: ["2018-01-01"],
+  19: ["2014-01-01"], 20: ["2014-01-01"], 21: ["2014-01-01"],
+  22: ["2014-01-01", null, "1XX 3XX"], 23: ["2014-01-01", "2021-07-18"],
+  24: ["2014-01-01", null, "1XX 2XX 3XX 721"], 25: ["2014-01-01"],
+  26: ["2014-01-01", "2024-04-21", "1XX"], 27: ["2014-01-01", null, "1XX"],
+  28: ["2014-01-01", "2024-04-21", "1XX 3XX"], 29: ["2014-01-01"],
+  30: ["2014-01-01", "2021-07-18"], 31: ["2014-01-01", null, "301 307 314"],
+  33: ["2016-06-01", "2021-07-18"], 34: ["2014-01-01", null, "2XX"], 35: ["2018-07-01"],
+  36: ["2021-05-10", null, "303 304"], 37: ["2020-04-01", "2021-08-25", "1XX"],
+  38: ["2020-04-04", null, "2XX"], 39: ["2014-01-01", null, "101 3XX 410"],
+  40: ["2014-01-01", null, "410"], 41: ["2022-05-05", null, "1XX"], 42: ["2022-05-05", null, "1XX"],
+  43: ["2025-07-02"], 44: ["2014-01-01", null, "1XX 3XX"], 45: ["2014-01-01", null, "1XX 3XX"],
+  46: ["2027-01-01"], 47: ["2027-01-01"], 48: ["2027-01-01"], 49: ["2027-01-01"],
+  50: ["2027-01-01"], 51: ["2027-01-01"], 52: ["2027-01-01"],
+  53: ["2014-01-01", null, "1XX 3XX 4XX"],
+};
+
+// Tabela 01 sem os empregados (1XX), que sempre têm matrícula no S-2200.
+const CATEGORIAS_SEM_MATRICULA = new Set([
+  201, 202, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314,
+  401, 410, 501, 701, 711, 712, 721, 722, 723, 731, 734, 738, 741, 751, 761, 771, 781,
+  901, 902, 903, 904, 906,
+]);
+
+// Campos que só existem no início do afastamento.
+const CAMPOS_INICIO_AFASTAMENTO = [
+  "dataInicio", "motivo", "mesmoMotivo", "tipoAcidenteTransito", "observacao",
+  "periodoAquisitivo", "cessao", "mandatoSindical", "mandatoEletivo",
+];
+
+/**
+ * Gera o XML do evento S-2230 (Afastamento Temporário). Só original (indRetif=1).
+ *
+ * @param {object} dados
+ *   { empregador: { tpInsc:1|2, nrInsc }, cpf,
+ *     matricula? (ou codCateg, só para quem não tem matrícula),
+ *     codCateg?, tpRegTrab?: 1|2   (do vínculo — usados nas validações),
+ *     afastamento: {
+ *       dataInicio?, motivo? (Tabela 18, "01".."53"),   // início: os dois juntos
+ *       mesmoMotivo?: boolean         (motivos 01/03),
+ *       tipoAcidenteTransito?: 1|2|3  (motivos 01/03),
+ *       observacao?                   (obrigatória no 21),
+ *       periodoAquisitivo?: { dataInicio, dataFim? } (férias de celetista),
+ *       cessao?: { cnpj, onus:1|2|3 }          (14),
+ *       mandatoSindical?: { cnpj, onus:1|2|3 } (24),
+ *       mandatoEletivo?: { cnpj, remuneradoPeloCargo?: boolean } (22),
+ *       dataFim?                      // término/retorno
+ *     },
+ *     ambiente?, verProc?, dataHoraGeracao?, sequencial? }
+ * @returns {string} XML do evento.
+ */
+export function gerarXmlS2230(dados) {
+  const ctx = "dadosAfastamento";
+  if (!dados || typeof dados !== "object") {
+    throw new ErroXmlESocial("dados do afastamento são obrigatórios");
+  }
+  exigir(dados, ["empregador.tpInsc", "empregador.nrInsc", "cpf", "afastamento"], ctx);
+  const { id, tpAmb, verProc, ideEmpregador } = prepararCabecalho(dados, ctx);
+
+  const codCateg = ehVazio(dados.codCateg) ? null : Number(dados.codCateg);
+  const temMatricula = !ehVazio(dados.matricula);
+  if (!temMatricula && !CATEGORIAS_SEM_MATRICULA.has(codCateg)) {
+    if (codCateg === null) exigir(dados, ["matricula"], ctx);
+    throw new ErroXmlESocial(`${ctx}.codCateg inválido para afastamento sem matrícula: ${dados.codCateg}`);
+  }
+
+  const a = dados.afastamento;
+  const temInicio = CAMPOS_INICIO_AFASTAMENTO.some((c) => !ehVazio(a[c]));
+  if (!temInicio && ehVazio(a.dataFim)) {
+    throw new ErroXmlESocial(`${ctx}.afastamento precisa de início, término ou os dois`, ["afastamento"]);
+  }
+  const ini = temInicio ? montarInicioAfastamento(dados, codCateg, ideEmpregador) : undefined;
+  const dtTermAfast = formatarData(a.dataFim);
+  if (dtTermAfast && ini && dtTermAfast < ini.dtIniAfast) {
+    throw new ErroXmlESocial(`${ctx}.afastamento.dataFim não pode ser anterior a dataInicio`);
+  }
+  if (dtTermAfast >= "9999-12-31") {
+    throw new ErroXmlESocial(`${ctx}.afastamento.dataFim deve ser anterior a 9999-12-31`);
+  }
+
+  const corpo = {
+    ideEvento: { indRetif: 1, tpAmb, procEmi: PROC_EMI_APP_EMPREGADOR, verProc },
+    ideEmpregador,
+    ideVinculo: {
+      cpfTrab: validarCpf(dados.cpf, `${ctx}.cpf`),
+      matricula: temMatricula
+        ? validarTexto(dados.matricula, `${ctx}.matricula`, 30, { naoBranco: false })
+        : undefined,
+      codCateg: temMatricula ? undefined : codCateg,
+    },
+    infoAfastamento: {
+      iniAfastamento: ini,
+      fimAfastamento: { dtTermAfast },
+    },
+  };
+
+  return montarEnvelope({ raiz: RAIZ_S2230, xmlns: xmlnsEvento(RAIZ_S2230), id, corpo });
+}
+
+function montarInicioAfastamento(dados, codCateg, ideEmpregador) {
+  const ctx = "dadosAfastamento.afastamento";
+  const a = dados.afastamento;
+  exigir(a, ["dataInicio", "motivo"], ctx);
+  const dtIniAfast = formatarData(a.dataInicio);
+  const motivo = String(a.motivo).trim().padStart(2, "0");
+  if (!Object.hasOwn(TABELA_18, motivo)) {
+    throw new ErroXmlESocial(`${ctx}.motivo não existe na Tabela 18: ${a.motivo}`);
+  }
+  const [de, ate, categorias] = TABELA_18[motivo];
+  if (dtIniAfast < de || (ate && dtIniAfast > ate)) {
+    throw new ErroXmlESocial(`${ctx}.motivo ${motivo} não vigente em ${dtIniAfast}`);
+  }
+  if (categorias && codCateg !== null) {
+    const permitida = categorias.split(" ").some(
+      (c) => c === String(codCateg) || c === `${String(codCateg)[0]}XX`,
+    );
+    if (!permitida) throw new ErroXmlESocial(`${ctx}.motivo ${motivo} incompatível com codCateg ${codCateg}`);
+  }
+
+  // Início futuro: só férias (até 60 dias) e prorrogação da maternidade (até 120).
+  const limite = new Date(dados.dataHoraGeracao ?? Date.now());
+  limite.setUTCDate(limite.getUTCDate() + ({ 15: 60, 18: 120 }[motivo] ?? 0));
+  if (dtIniAfast > formatarData(limite)) {
+    throw new ErroXmlESocial(`${ctx}.dataInicio está além do prazo futuro aceito para o motivo ${motivo}`);
+  }
+
+  const doenca = motivo === "01" || motivo === "03";
+  for (const campo of ["mesmoMotivo", "tipoAcidenteTransito"]) {
+    if (!doenca && !ehVazio(a[campo])) {
+      throw new ErroXmlESocial(`${ctx}.${campo} só vale para os motivos 01 e 03`);
+    }
+  }
+  if (motivo === "21") exigir(a, ["observacao"], ctx);
+
+  // Grupo que só existe em um motivo: obrigatoriedade + recusa fora dele.
+  const grupo = (campo, doMotivo, obrigatorio, montar) => {
+    if (motivo !== doMotivo) {
+      if (!ehVazio(a[campo])) throw new ErroXmlESocial(`${ctx}.${campo} só vale para o motivo ${doMotivo}`);
+      return undefined;
+    }
+    if (ehVazio(a[campo])) {
+      if (obrigatorio) exigir(a, [campo], ctx);
+      return undefined;
+    }
+    return montar(a[campo], `${ctx}.${campo}`);
+  };
+  const cnpjTerceiro = (valor, campo) => {
+    const cnpj = validarNumeroInscricao(1, valor, campo, { 1: [14] });
+    if (cnpj.startsWith(ideEmpregador.nrInsc)) {
+      throw new ErroXmlESocial(`${campo}.cnpj não pode ser o do próprio empregador`);
+    }
+    return cnpj;
+  };
+  const onus = (g, campo) => validarDominio("onus", g.onus, new Set([1, 2, 3]), campo);
+
+  const feriasCeletista = Number(dados.tpRegTrab) === 1 && dtIniAfast >= "2021-07-19";
+
+  return {
+    dtIniAfast,
+    codMotAfast: motivo,
+    infoMesmoMtv: ehVazio(a.mesmoMotivo) ? undefined : sn(a.mesmoMotivo),
+    tpAcidTransito: ehVazio(a.tipoAcidenteTransito)
+      ? undefined
+      : validarDominio("tipoAcidenteTransito", a.tipoAcidenteTransito, new Set([1, 2, 3]), ctx),
+    observacao: ehVazio(a.observacao)
+      ? undefined
+      : validarTexto(a.observacao, `${ctx}.observacao`, 255, { inicioNaoBranco: true }),
+    perAquis: grupo("periodoAquisitivo", "15", feriasCeletista, (p, campo) => {
+      exigir(p, ["dataInicio"], campo);
+      const dtInicio = formatarData(p.dataInicio);
+      const dtFim = formatarData(p.dataFim);
+      if (dtFim && dtFim <= dtInicio) {
+        throw new ErroXmlESocial(`${campo}.dataFim deve ser posterior a dataInicio`);
+      }
+      return { dtInicio, dtFim };
+    }),
+    infoCessao: grupo("cessao", "14", true, (g, campo) => ({
+      cnpjCess: cnpjTerceiro(g.cnpj, campo),
+      infOnus: onus(g, campo),
+    })),
+    infoMandSind: grupo("mandatoSindical", "24", true, (g, campo) => ({
+      cnpjSind: cnpjTerceiro(g.cnpj, campo),
+      infOnusRemun: onus(g, campo),
+    })),
+    // Obrigatório só para declarante público (natureza jurídica), que o sistema não guarda.
+    infoMandElet: grupo("mandatoEletivo", "22", false, (g, campo) => {
+      if (codCateg === 301) exigir(g, ["remuneradoPeloCargo"], campo);
+      else if (!ehVazio(g.remuneradoPeloCargo)) {
+        throw new ErroXmlESocial(`${campo}.remuneradoPeloCargo só vale para codCateg 301`);
+      }
+      return {
+        cnpjMandElet: validarNumeroInscricao(1, g.cnpj, campo, { 1: [14] }),
+        indRemunCargo: ehVazio(g.remuneradoPeloCargo) ? undefined : sn(g.remuneradoPeloCargo),
+      };
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Registro de eventos + dispatcher genérico
 // ---------------------------------------------------------------------------
-// Implementados: S-2200 (#375), S-2299 e S-1200 (#648). Os demais códigos
+// Implementados: S-2200 (#375), S-2299 e S-1200 (#648), S-2230 (#798). Os demais códigos
 // existem no catálogo (ES-4) mas ainda não têm gerador — ES-7 deve tratar
 // isso como "evento não suportado ainda" (não como erro de entrada do usuário).
 //
 // PRÓXIMAS ITERAÇÕES (cada uma uma task incremental):
-//   Grupo 2: S-2205, S-2206, S-2230, S-2298
+//   Grupo 2: S-2205, S-2206, S-2298
 //   Grupo 3: S-2210, S-2220, S-2240
 //   Grupo 4: S-1210, S-1299
 // ---------------------------------------------------------------------------
 
 export const EVENTOS = {
   "S-2200": { raiz: RAIZ_S2200, versao: VERSAO_LEIAUTE, gerar: gerarXmlS2200 },
+  "S-2230": { raiz: RAIZ_S2230, versao: VERSAO_LEIAUTE, gerar: gerarXmlS2230 },
   "S-2299": { raiz: RAIZ_S2299, versao: VERSAO_LEIAUTE, gerar: gerarXmlS2299 },
   "S-1200": { raiz: RAIZ_S1200, versao: VERSAO_LEIAUTE, gerar: gerarXmlS1200 },
 };
