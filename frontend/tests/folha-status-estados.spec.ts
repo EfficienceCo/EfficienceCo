@@ -119,7 +119,7 @@ test.describe('Folha - tela de status (FRONT-FOLHA-1)', () => {
     await abrirStatus(page, () => ({
       status: 200,
       json: processamento({
-        status: 'concluido',
+        status: 'erro',
         saida_status: 'erro',
         motivo_erro: 'Falha ao gerar o PDF',
         arquivos_gerados: 1,
@@ -130,6 +130,8 @@ test.describe('Folha - tela de status (FRONT-FOLHA-1)', () => {
     const tabela = page.getByRole('table');
     await expect(tabela.getByText('Concluído com falha nos arquivos')).toBeVisible();
     await expect(tabela.getByText('Concluído', { exact: true })).toHaveCount(0);
+    await expect(tabela.getByText('Erro', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Baixar' })).toHaveCount(0);
 
     const pendente = page.getByText('Pendente', { exact: true }).locator('xpath=following-sibling::p');
     await expect(pendente).toHaveText('1');
