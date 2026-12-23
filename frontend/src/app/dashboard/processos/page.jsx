@@ -1681,7 +1681,7 @@ export default function ProcessosPage() {
         {perfilUsuario && !podeCriarProcesso ? (
           <section className="rounded-xl border border-sky-200 bg-sky-50 p-4 shadow-sm">
             <p className="text-sm text-sky-900">
-              Criação de novos processos disponível apenas para o perfil admin_cliente.
+              Só um administrador do escritório pode criar processos.
             </p>
           </section>
         ) : null}
