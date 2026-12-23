@@ -1784,7 +1784,7 @@ export default function ProcessosPage() {
                   className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm"
                 >
                   <header className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                    <div className="space-y-2">
+                    <div className="min-w-0 flex-1 space-y-2">
                       <h2 className="text-base font-semibold text-zinc-900">
                         {tituloProcesso(processo, index)}
                       </h2>
