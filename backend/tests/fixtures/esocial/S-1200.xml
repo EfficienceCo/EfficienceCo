@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtRemun/v_S_01_03_00">
+  <evtRemun Id="ID1123456780000002026101209000000001">
+    <ideEvento>
+      <indRetif>1</indRetif>
+      <indApuracao>1</indApuracao>
+      <perApur>2026-09</perApur>
+      <tpAmb>2</tpAmb>
+      <procEmi>1</procEmi>
+      <verProc>EfficienceCo-1.0</verProc>
+    </ideEvento>
+    <ideEmpregador>
+      <tpInsc>1</tpInsc>
+      <nrInsc>12345678</nrInsc>
+    </ideEmpregador>
+    <ideTrabalhador>
+      <cpfTrab>12345678909</cpfTrab>
+    </ideTrabalhador>
+    <dmDev>
+      <ideDmDev>FOLHA-2026-09</ideDmDev>
+      <codCateg>101</codCateg>
+      <infoPerApur>
+        <ideEstabLot>
+          <tpInsc>1</tpInsc>
+          <nrInsc>12345678000195</nrInsc>
+          <codLotacao>LOT01</codLotacao>
+          <remunPerApur>
+            <matricula>EMP0001</matricula>
+            <itensRemun>
+              <codRubr>1000</codRubr>
+              <ideTabRubr>TAB01</ideTabRubr>
+              <vrRubr>3500.50</vrRubr>
+              <indApurIR>0</indApurIR>
+            </itensRemun>
+            <infoAgNocivo>
+              <grauExp>1</grauExp>
+            </infoAgNocivo>
+          </remunPerApur>
+        </ideEstabLot>
+      </infoPerApur>
+    </dmDev>
+  </evtRemun>
+</eSocial>
