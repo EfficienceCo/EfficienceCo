@@ -3,6 +3,8 @@ import os
 import re
 from pathlib import Path
 
+from core.ler_atestado import nome_de_atestado
+
 TIPOS_PATH = Path(__file__).parent / "tipos_documentos.json"
 
 
@@ -21,7 +23,8 @@ def identificar_tipo_no_nome(nome_arquivo):
     return next(
         (t for t in tipos if (
             re.search(r"(?<![^\W_])nf(?![^\W_])", os.path.splitext(nome_arquivo)[0], re.IGNORECASE)
-            if t == "nf" else t.replace("_", "") in nome_normalizado
+            if t == "nf" else nome_de_atestado(nome_arquivo)
+            if t == "atestado" else t.replace("_", "") in nome_normalizado
         )),
         None
     )

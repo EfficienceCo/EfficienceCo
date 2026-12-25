@@ -2,6 +2,8 @@
 
 import os
 
+from core.ler_atestado import nome_para_log
+
 MIN_CHARS_TEXTO_NATIVO = 80
 MAX_PAGINAS = 2
 EXTENSOES_IMAGEM = {".jpg", ".jpeg", ".png"}
@@ -68,7 +70,9 @@ def extrair_texto(caminho):
         if ext in EXTENSOES_IMAGEM:
             return _texto_imagem(caminho)
     except Exception as e:
-        print(f"[extrair_texto] Falha ao extrair texto de {caminho}: {e}")
+        alvo = nome_para_log(caminho)
+        # A mensagem da biblioteca pode repetir o caminho; em atestado, só o tipo do erro.
+        print(f"[extrair_texto] Falha ao extrair texto de {alvo}: {e if alvo == caminho else type(e).__name__}")
         return ""
 
     return ""

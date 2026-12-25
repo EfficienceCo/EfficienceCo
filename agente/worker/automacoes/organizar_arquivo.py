@@ -4,6 +4,7 @@ import os
 import shutil
 from datetime import datetime
 
+from automacoes.atestado import processar_atestado, texto_se_atestado
 from automacoes.renomear_arquivo import renomear_arquivo
 from core.estrutura_pastas import (
     PASTA_NAO_CLASSIFICADO,
@@ -62,6 +63,10 @@ def organizar_arquivo(caminho, regra):
         raise RuntimeError(
             "pasta_destino é obrigatória para organizar_arquivo (base CLIENTES/ATIVO)"
         )
+
+    texto_atestado = texto_se_atestado(caminho)
+    if texto_atestado is not None:
+        return processar_atestado(caminho, regra, texto_atestado)
 
     tipo, _precisa_renomear = obter_tipo(caminho)
     nome_apos_rename = renomear_arquivo(caminho)

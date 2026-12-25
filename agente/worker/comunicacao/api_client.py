@@ -73,17 +73,18 @@ def post(endpoint, dados, timeout=None, addToHeaders=None):
 
 MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-def postFile(endpoint, arquivo_path, campos=None, timeout=None, addToHeaders=None):
-    """POST multipart com arquivo no campo 'planilha' e campos de formulário extras."""
+def postFile(endpoint, arquivo_path, campos=None, timeout=None, addToHeaders=None,
+             campo_arquivo="planilha", nome_arquivo=None, mime=MIME_XLSX):
+    """POST multipart com o arquivo em `campo_arquivo` e campos de formulário extras."""
     url = API_URL + endpoint
     headers = {}
     if addToHeaders:
         headers.update(addToHeaders)
 
-    nome = os.path.basename(arquivo_path)
+    nome = nome_arquivo or os.path.basename(arquivo_path)
     try:
         with open(arquivo_path, "rb") as f:
-            files = {"planilha": (nome, f, MIME_XLSX)}
+            files = {campo_arquivo: (nome, f, mime)}
             response = requests.post(
                 url,
                 headers=headers,

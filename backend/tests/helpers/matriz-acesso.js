@@ -42,6 +42,7 @@ export const MATRIZ = {
   "POST /lancamentos-fiscais": agente(AGENTE_TOKEN),
   "GET /apuracoes/folha-pendente": agente(AGENTE_TOKEN),
   "POST /apuracoes/:id/resultado-folha": agente(AGENTE_TOKEN),
+  "POST /atestados/agente": agente(AGENTE_TOKEN),
 
   // --- licença por cliente, qualquer perfil logado (autorização no controller) ---
   "GET /licenca/:clienteId": jwt(null, { qualquerPerfil: true }),
@@ -124,6 +125,20 @@ export const MATRIZ = {
   "GET /balancetes/:id": jwt(TODOS),
   "GET /balancetes/:id/pdf": jwt(TODOS),
   "POST /balancetes/:id/reabrir": jwt(ADMINS),
+
+  // --- atestados e afastamentos (#799): a equipe confere; S-2230 e desfazer são dos admins ---
+  "GET /atestados": jwt(TODOS),
+  "GET /atestados/:id": jwt(TODOS),
+  "GET /atestados/:id/arquivo": jwt(TODOS),
+  "POST /atestados/:id/confirmar": jwt(TODOS),
+  "POST /atestados/:id/descartar": jwt(TODOS),
+  "GET /afastamentos": jwt(TODOS),
+  "GET /afastamentos/folha": jwt(TODOS),
+  "GET /afastamentos/:id": jwt(TODOS),
+  "POST /afastamentos/:id/retorno": jwt(TODOS),
+  "POST /afastamentos/:id/pericia/concluir": jwt(TODOS),
+  "POST /afastamentos/:id/cancelar": jwt(ADMINS),
+  "POST /afastamentos/:id/s2230": jwt(ADMINS),
 
   // --- conciliações ---
   "POST /conciliacoes/extrato": jwt(TODOS),
