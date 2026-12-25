@@ -12,6 +12,7 @@ SUBPASTAS = [
     "Folha",
     "Notas Fiscais",
     "Declaracoes",
+    "Atestados",
 ]
 
 TIPO_PARA_SUBPASTA = {

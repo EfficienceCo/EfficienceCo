@@ -3,6 +3,7 @@ from watchdog.events import FileSystemEventHandler
 from automacoes.mover_arquivo import mover_arquivo
 from comunicacao.reportar_evento import reportar_evento
 from core.configuracao import extrair_pastas, normalizar_regras
+from automacoes.atestado import AtestadoError, EnvioAdiadoError
 from automacoes.renomear_arquivo import renomear_arquivo
 from automacoes.abertura_empresa import criar_estrutura_empresa
 from automacoes.organizar_arquivo import organizar_arquivo
@@ -13,6 +14,7 @@ from automacoes.upload_folha import (
 )
 from core.identificar_tipo import identificar_tipo_no_nome
 from core.estrutura_pastas import PASTA_NAO_CLASSIFICADO
+from core.ler_atestado import ja_arquivado, nome_para_log
 from datetime import datetime
 
 import threading
@@ -43,13 +45,36 @@ class MonitorPasta(FileSystemEventHandler):
             return
 
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        print(f"\n[{timestamp}] Arquivo detectado em {os.path.dirname(event.src_path)}: {nome}")
+        print(f"\n[{timestamp}] Arquivo detectado em {os.path.dirname(event.src_path)}: {_nome_seguro(event.src_path)}")
 
         self.controlador.processar(event.src_path)
 
 
+def _nome_seguro(caminho):
+    return os.path.basename(nome_para_log(caminho))
+
+
+_REENVIO_SEGUNDOS = 300
+_reenvios = {}  # caminho → Timer (None sem monitor ativo)
+
+
+def _reagendar_envio(caminho):
+    """Repete em 5 min o arquivo que o backend não recebeu. True na primeira vez que ele falha."""
+    primeira = caminho not in _reenvios
+    anterior = _reenvios.setdefault(caminho, None)
+    # Varredura no meio da espera não abre uma segunda sequência; o próprio timer, ao falhar, abre a próxima.
+    agendado = anterior is not None and anterior.is_alive() and anterior is not threading.current_thread()
+    controlador = obter_controlador()
+    if controlador is not None and not agendado:
+        timer = threading.Timer(_REENVIO_SEGUNDOS, controlador.processar, args=[caminho])
+        timer.daemon = True
+        timer.start()
+        _reenvios[caminho] = timer
+    return primeira
+
+
 def _processar_arquivo(caminho, regras):
-    nome = os.path.basename(caminho)
+    nome = _nome_seguro(caminho)
     for regra in regras:
         if not regra.get("ativa"):
             continue
@@ -59,6 +84,9 @@ def _processar_arquivo(caminho, regras):
         if _arquivo_pertence_origem(caminho, pasta_origem):
             if _bate_condicao(caminho, regra.get("condicao")):
                 acao = regra.get("acao")
+                if acao == "organizar_arquivo" and ja_arquivado(caminho, regra.get("pasta_destino") or ""):
+                    print("[monitor] Atestado já registrado e arquivado — ignorando")
+                    return
                 try:
                     if acao == "mover":
                         nome_final = mover_arquivo(caminho, regra)
@@ -97,11 +125,22 @@ def _processar_arquivo(caminho, regras):
                     else:
                         print(f"[monitor] Ação desconhecida: {acao}")
                         return
+                    _reenvios.pop(caminho, None)
+                    if nome != os.path.basename(caminho) or nome_para_log(nome_final) != nome_final:
+                        nome = f"atestado médico{os.path.splitext(caminho)[1]}"
+                        nome_final = os.path.join(os.path.dirname(nome_final), nome)
                     print(f"[monitor] Arquivo {acao}: {nome} → {nome_final}")
                     reportar_evento(
                         f"Arquivo {nome_final} processado ({acao}) em {regra['pasta_origem']}",
                         True
                     )
+                except EnvioAdiadoError as e:
+                    print(f"[monitor] {e}. Nova tentativa em {_REENVIO_SEGUNDOS // 60} min.")
+                    if _reagendar_envio(caminho):
+                        reportar_evento(f"{e}. O agente vai tentar de novo.", False)
+                except AtestadoError as e:
+                    print(f"[monitor] {e}")
+                    reportar_evento(str(e), False)
                 except (RuntimeError, ValueError) as e:
                     print(f"[monitor] Falha ao processar: {nome} — {e}")
                     reportar_evento(f"Falha ao processar {nome}: {e}", False)
@@ -203,7 +242,7 @@ def _varredura_inicial(regras, pasta):
                 continue
             if _caminho_em_nao_classificado(caminho):
                 continue
-            print(f"[monitor] Arquivo encontrado na varredura: {nome}")
+            print(f"[monitor] Arquivo encontrado na varredura: {_nome_seguro(caminho)}")
             _processar_arquivo(caminho, regras)
 
 

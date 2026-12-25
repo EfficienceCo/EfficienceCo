@@ -84,13 +84,25 @@ Definido em `agente/core/estrutura_pastas.py` e compartilhado com `abertura_empr
 | `folha_pagamento` | `Folha` | Sim |
 | `nota_fiscal` / `nf` | `Notas Fiscais` | Não |
 | `declaracao` / `recibo` | `Declaracoes` | Sim |
+| `atestado` (médico, #799) | `Atestados` | Não |
 | `nao_identificado` / tipo sem mapa / empresa ausente | `NAO_CLASSIFICADO` (sob `pasta_origem`) | — |
 
 ### Subpastas canônicas da empresa
 
 Criadas por `abertura_empresa` e garantidas pelo organizador:
 
-`Documentos`, `Contratos`, `Requerimentos`, `Comprovantes`, `Correspondencias`, `Folha`, `Notas Fiscais`, `Declaracoes`
+`Documentos`, `Contratos`, `Requerimentos`, `Comprovantes`, `Correspondencias`, `Folha`, `Notas Fiscais`, `Declaracoes`, `Atestados`
+
+### Atestado médico (#799)
+
+`automacoes/atestado.py` trata o atestado antes do classificador:
+
+1. É atestado se o nome diz, se o texto diz (atesto + dias + afastamento + CRM/CRO) ou se o arquivo foi posto numa pasta `Atestados`. A última regra é provisória, até a rede neural reconhecer atestado, e vale mesmo sem OCR
+2. Envia o arquivo e a leitura para `POST /atestados/agente` **antes** de mover. Tudo entra como "a conferir"; valor ausente ou ambíguo vai vazio e marcado
+3. Arquiva em `{Empresa}\Atestados\AAAAMMDD_atestado_{funcionario}_{N}dias.pdf`, com `a_conferir` no lugar do que não foi lido. Sem empresa → `NAO_CLASSIFICADO` (o registro é feito assim mesmo)
+4. Sem conexão, o arquivo fica onde está e o envio se repete a cada 5 minutos
+
+Nome de pessoa e CID não aparecem no log nem nos eventos.
 
 ---
 
