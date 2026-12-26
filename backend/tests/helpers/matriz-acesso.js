@@ -98,6 +98,7 @@ export const MATRIZ = {
   "POST /folha/:processamento_id/calcular": jwt(TODOS, { licenca: true }),
   "POST /folha/:processamento_id/gerar-saida": jwt(TODOS, { licenca: true }),
   "GET /folha/:processamento_id": jwt(TODOS, { licenca: true }),
+  "PATCH /folha/:processamento_id/pagamento": jwt(ADMINS, { licenca: true }),
   "GET /folha/:processamento_id/download/:arquivo": jwt(TODOS, { licenca: true }),
 
   // --- funcionários ---
@@ -146,6 +147,14 @@ export const MATRIZ = {
   "PATCH /apuracoes/:id/aprovar": jwt(ADMINS),
   "PATCH /apuracoes/:id/recalcular": jwt(ADMINS),
   "DELETE /apuracoes/:id": jwt(ADMINS),
+  "POST /apuracoes/:id/guia": jwt(ADMINS),
+  "POST /apuracoes/:id/reabrir": jwt(ADMINS),
+  "GET /guias": jwt(TODOS),
+  "GET /guias/:id/pdf": jwt(TODOS),
+  "GET /guias/:id/documento-oficial": jwt(TODOS),
+  "GET /guias/:id/comprovante": jwt(TODOS),
+  "PUT /guias/:id/documento-oficial": jwt(ADMINS),
+  "PATCH /guias/:id/pagar": jwt(ADMINS),
   "POST /certificados": jwt(ADMINS),
   "GET /certificados": jwt(TODOS),
   "GET /certificados/:id": jwt(TODOS),

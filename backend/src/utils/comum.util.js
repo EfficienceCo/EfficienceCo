@@ -4,6 +4,14 @@
  * um lugar, é aqui que mora — não redeclare.
  */
 
+/** Tipos aceitos em comprovante e a extensão de cada um. */
+export const MIME_EXTENSOES = {
+  "application/pdf": "pdf",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
 /** Remove tudo que não for dígito (CPF, CNPJ, CEP, telefone). */
 export function soDigitos(valor) {
   if (valor === null || valor === undefined) return "";

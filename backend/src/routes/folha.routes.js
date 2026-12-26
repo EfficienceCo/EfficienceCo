@@ -14,10 +14,12 @@ import {
   listarProcessamentosFolha,
   baixarArquivoFolha,
 } from "../controllers/folha.controller.js";
+import { informarPagamentoFolha } from "../controllers/guias.controller.js";
 
 const router = express.Router();
 
 const todos = exigirPerfil("admin_efficience", "admin_cliente", "funcionario");
+const admins = exigirPerfil("admin_efficience", "admin_cliente");
 const validarProcessamentoId = validarUuidParams("processamento_id");
 
 const MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -63,6 +65,9 @@ router.post("/upload/agente", exigirLicencaAgente, uploadPlanilha, uploadFolhaAg
 
 router.post("/:processamento_id/calcular", todos, exigirLicencaAtiva, validarProcessamentoId, calcularFolha);
 router.post("/:processamento_id/gerar-saida", todos, exigirLicencaAtiva, validarProcessamentoId, gerarSaidaFolha);
+
+// Data de pagamento: emite o DARF de IRRF (#801), por isso só admin.
+router.patch("/:processamento_id/pagamento", admins, exigirLicencaAtiva, validarProcessamentoId, informarPagamentoFolha);
 
 // Status e download — depois de /template e /upload* para não sombrear rotas estáticas
 router.get("/:processamento_id", todos, exigirLicencaAtiva, validarProcessamentoId, consultarStatusFolha);

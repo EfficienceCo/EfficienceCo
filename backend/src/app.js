@@ -25,6 +25,7 @@ import apuracoesRoutes from "./routes/apuracoes.routes.js";
 import certificadosRoutes from "./routes/certificados.routes.js";
 import planoContasRoutes from "./routes/plano-contas.routes.js";
 import balancetesRoutes from "./routes/balancetes.routes.js";
+import guiasRoutes from "./routes/guias.routes.js";
 import { tratarErro } from "./middlewares/erro.middleware.js";
 
 console.log("[app.js] Criando instancia do app...");
@@ -109,6 +110,7 @@ console.log("[app.js] Rota /certificados registrada");
 
 app.use("/plano-contas", planoContasRoutes);
 app.use("/balancetes", balancetesRoutes);
+app.use("/guias", guiasRoutes);
 
 app.use(tratarErro);
 

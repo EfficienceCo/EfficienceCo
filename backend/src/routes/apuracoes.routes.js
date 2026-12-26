@@ -10,6 +10,8 @@ import {
   excluirApuracao,
   listarFolhaPendente,
   registrarResultadoFolha,
+  emitirGuiaDaApuracao,
+  reabrirApuracao,
 } from "../controllers/apuracoes.controller.js";
 
 const router = express.Router();
@@ -34,6 +36,8 @@ router.patch("/:id/aprovar", admins, aprovarApuracao);
 // Fecha o loop do #365: reaplica o cálculo com os dados de folha atualizados
 // (após o agente confirmar e o contador subir a planilha correta).
 router.patch("/:id/recalcular", admins, recalcularApuracao);
+router.post("/:id/guia", admins, emitirGuiaDaApuracao);
+router.post("/:id/reabrir", admins, reabrirApuracao);
 // Desfaz um rascunho (#500) — mesma faixa de perfis das demais mutações da
 // apuração; aprovada nunca some (409 no controller).
 router.delete("/:id", admins, excluirApuracao);

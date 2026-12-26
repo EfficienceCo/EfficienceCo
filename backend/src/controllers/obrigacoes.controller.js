@@ -3,6 +3,8 @@ import { PERFIS } from "../config/perfis.js";
 import { resolverClienteId } from "../middlewares/permissao.middleware.js";
 import { aplicarFiltroPeriodo, erroPeriodoConsulta, hojeNoBrasil } from "../utils/periodo.util.js";
 import { ehUuid } from "../utils/uuid.util.js";
+import { MIME_EXTENSOES } from "../utils/comum.util.js";
+import { pagarGuiaComComprovante } from "../services/guias.service.js";
 
 function sanitizarNome(nome) {
   return nome
@@ -14,13 +16,6 @@ function sanitizarNome(nome) {
 }
 
 const STATUS_VALIDOS = new Set(["pendente", "atrasada"]);
-
-export const MIME_EXTENSOES = {
-  "application/pdf": "pdf",
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-};
 
 function extDeMime(mimetype) {
   return MIME_EXTENSOES[mimetype] || "bin";
@@ -72,6 +67,30 @@ function obrigacaoPertenceAoCliente(req, obrigacao) {
     obrigacao?.cliente_id === req.usuario?.cliente_id
   );
 }
+
+// #801: obrigação criada por uma guia só muda pelo caminho da guia. `vigente`
+// fica nula entre a reabertura da apuração e a nova emissão.
+async function guiaDaObrigacao(obrigacaoId) {
+  const { data, error } = await supabase.from("guias").select("*").eq("obrigacao_id", obrigacaoId);
+  if (error) return { error };
+  const guias = data ?? [];
+  return { vinculada: guias.length > 0, vigente: guias.find((g) => g.status !== "substituida") };
+}
+
+const ERRO_VINCULADA =
+  "Obrigação vinculada a uma guia: ela acompanha a apuração e não pode ser editada nem excluída aqui.";
+
+async function recusarSeVinculada(res, obrigacaoId) {
+  const { vinculada, error } = await guiaDaObrigacao(obrigacaoId);
+  if (error) {
+    console.error("[obrigacoes.controller] Erro ao buscar a guia:", error.message);
+    res.status(500).json({ erro: "Erro ao buscar a guia da obrigação" });
+    return true;
+  }
+  if (vinculada) res.status(409).json({ erro: ERRO_VINCULADA });
+  return vinculada;
+}
+
 export async function listarObrigacoes(req, res) {
   const clienteId = resolverClienteId(req);
   if (!clienteId) {
@@ -214,6 +233,8 @@ export async function atualizarObrigacao(req, res) {
     return res.status(409).json({ erro: "Obrigação já concluída não pode ser alterada" });
   }
 
+  if (await recusarSeVinculada(res, id)) return;
+
   const { nome, tipo, data_vencimento, recorrente, status } = req.body;
 
   if (status !== undefined && !STATUS_VALIDOS.has(status)) {
@@ -277,6 +298,8 @@ export async function deletarObrigacao(req, res) {
   if (!obrigacao || !obrigacaoPertenceAoCliente(req, obrigacao)) {
     return res.status(404).json({ erro: "Obrigação não encontrada" });
   }
+
+  if (await recusarSeVinculada(res, id)) return;
 
   const { error } = await supabase
     .from("obrigacoes")
@@ -374,6 +397,13 @@ export async function concluirObrigacao(req, res) {
     return res.status(409).json({ erro: "Obrigação já está concluída" });
   }
 
+  const guia = await guiaDaObrigacao(obrigacao.id);
+  if (guia.error) {
+    console.error("[obrigacoes.controller] Erro ao buscar a guia:", guia.error.message);
+    return res.status(500).json({ erro: "Erro ao buscar a guia da obrigação" });
+  }
+  if (guia.vinculada) return concluirPelaGuia(req, res, guia.vigente);
+
   const nomeArquivo = construirNomeArquivo(obrigacao.nome, obrigacao.id, req.file.mimetype);
   const caminhoStorage = `clientes/${obrigacao.cliente_id}/${nomeArquivo}`;
 
@@ -420,5 +450,20 @@ export async function concluirObrigacao(req, res) {
     console.error("[obrigacoes.controller] Erro ao registrar evento:", erroEvento.message);
   }
 
+  return res.status(200).json(data);
+}
+
+async function concluirPelaGuia(req, res, guia) {
+  if (!guia) {
+    return res.status(409).json({ erro: "A guia desta obrigação foi substituída. Aprove a apuração de novo." });
+  }
+  const resultado = await pagarGuiaComComprovante(guia, req.file, req.body?.pago_em, req.usuario.id);
+  if (resultado.erro) return res.status(resultado.status).json({ erro: resultado.erro });
+
+  const { data, error } = await supabase.from("obrigacoes").select("*").eq("id", req.params.id).single();
+  if (error) {
+    console.error("[obrigacoes.controller] Erro ao buscar obrigação concluída:", error.message);
+    return res.status(500).json({ erro: "Guia paga, mas houve erro ao ler a obrigação" });
+  }
   return res.status(200).json(data);
 }
