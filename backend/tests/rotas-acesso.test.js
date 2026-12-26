@@ -295,9 +295,9 @@ describe("licença (banco real): só as rotas marcadas na matriz exigem licença
   });
 
   for (const situacao of ["semLicenca", "vencida", "inativa"]) {
-    it(`cliente ${situacao}: 403 de licença em toda rota que exige, para admin_cliente e funcionario`, async () => {
+    it(`cliente ${situacao}: 403 de licença em toda rota que exige, para todo perfil do escritório que a matriz permite`, async () => {
       const falhas = await varrer(comLicenca(), async rota => {
-        for (const perfil of ["admin_cliente", "funcionario"]) {
+        for (const perfil of MATRIZ[rota.chave].perfis.filter(valor => valor !== "admin_efficience")) {
           const { status, corpo } = await chamar(rota, { headers: comPerfil(perfil, cenarios[situacao]) });
           if (status !== 403 || corpo?.erro !== ERRO_LICENCA) return `${perfil} recebeu ${status}`;
         }

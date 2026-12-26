@@ -28,6 +28,7 @@ import { marcarVigentes } from "../services/folha-listagem.service.js";
 import { resolverClienteId } from "../middlewares/permissao.middleware.js";
 import { PERFIS } from "../config/perfis.js";
 import { atualizarApuracoesAposFolha } from "./apuracoes.controller.js";
+import { atualizarDarfAposFolha } from "../services/guias-darf.service.js";
 
 const REGEX_MES_REFERENCIA = /^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/;
 
@@ -590,6 +591,7 @@ async function finalizarGeracaoSaida(processamentoId, respostaInterna) {
     // FOLHA-8 (#748): "Holerites e relatório de fechamento gerados". Cobre o pipeline
     // automático e o retry POST /:id/gerar-saida, que passam os dois por aqui.
     await sincronizarApuracoes(processamento);
+    await atualizarDarf(processamento);
     await avancarChecklistFolha(processamentoId, MARCOS_FOLHA.HOLERITES);
     return true;
   }
@@ -949,5 +951,15 @@ async function sincronizarApuracoes(processamento) {
     // Uma falha na apuração não muda o resultado da folha nem duplica
     // salários num retry; a aprovação confere a folha viva de novo.
     console.error("[folha.controller] Erro ao atualizar apuração após folha:", err.message);
+  }
+}
+
+// Mesma identidade de serviço: funcionário sobe a folha, mas não escreve em guias pelo RLS.
+async function atualizarDarf(processamento) {
+  try {
+    await contextoDb.run(servicoDb, () => atualizarDarfAposFolha(processamento));
+  } catch (err) {
+    // A folha já concluiu; o que faltar do DARF aparece em GET /guias.
+    console.error("[folha.controller] Erro ao atualizar DARF após folha:", err.message);
   }
 }

@@ -8,8 +8,8 @@ import {
   deletarObrigacao,
   proximasObrigacoes,
   concluirObrigacao,
-  MIME_EXTENSOES,
 } from "../controllers/obrigacoes.controller.js";
+import { MIME_EXTENSOES } from "../utils/comum.util.js";
 
 const router = express.Router();
 

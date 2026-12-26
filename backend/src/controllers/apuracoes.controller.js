@@ -2,6 +2,7 @@ import supabase from "../config/database.js";
 import { isDeepStrictEqual } from "node:util";
 import { PERFIS } from "../config/perfis.js";
 import { validarTokenLicenca } from "../services/licenca.service.js";
+import { emitirGuiaDas } from "../services/guias.service.js";
 import { calcularSimplesNacional } from "../utils/simples-nacional.util.js";
 import {
   competenciaEstaFechada,
@@ -26,6 +27,7 @@ const FOLHA_STATUS = {
 const LIMITE_APURACOES_POR_POLLING = 50;
 const ANO_MAXIMO = 2147483647;
 const VALOR_MAXIMO = 9999999999999.99; // NUMERIC(15,2)
+const MOTIVO_MAXIMO = 500;
 
 // PostgREST limits each response to 1,000 rows. Stable ordering and fresh
 // builders on each page keep the fiscal bases and their audit complete.
@@ -1298,7 +1300,90 @@ export async function aprovarApuracao(req, res) {
     return res.status(409).json({ erro: "Apuração alterada por outra solicitação; atualize e tente novamente" });
   }
 
+  // A aprovação já vale: a guia sai depois, e falha nela nunca a desfaz nem derruba
+  // (#801). O que ficou sem guia aparece em `sem_guia` do GET /guias.
+  try {
+    const { motivo } = await emitirGuiaDas(data, req.usuario?.id);
+    if (motivo) console.warn(`[apuracoes.controller] Apuração ${data.id} aprovada sem guia: ${motivo}`);
+  } catch (err) {
+    console.error(`[apuracoes.controller] Apuração ${data.id} aprovada, mas a guia não foi emitida:`, err.message);
+  }
+
   return res.status(200).json(data);
+}
+
+// 404 também para apuração de outro cliente.
+async function buscarApuracaoDoUsuario(req, res) {
+  const { id } = req.params;
+  if (ehUuid(id)) {
+    const { data, error } = await supabase.from("apuracoes").select("*").eq("id", id).maybeSingle();
+    if (error) {
+      console.error("[apuracoes.controller] Erro ao buscar apuração:", error.message);
+      res.status(500).json({ erro: "Erro ao buscar apuração" });
+      return null;
+    }
+    if (data && (req.usuario.perfil === PERFIS.ADMIN_EFFICIENCE || data.cliente_id === req.usuario.cliente_id)) return data;
+  }
+  res.status(404).json({ erro: "Apuração não encontrada" });
+  return null;
+}
+
+// Emite a guia de aprovação antiga ou cuja emissão falhou. Repetir devolve a mesma.
+export async function emitirGuiaDaApuracao(req, res) {
+  const apuracao = await buscarApuracaoDoUsuario(req, res);
+  if (!apuracao) return;
+  if (apuracao.status !== "aprovado") return res.status(409).json({ erro: "Apuração não está aprovada." });
+
+  try {
+    const { guia, status, motivo } = await emitirGuiaDas(apuracao, req.usuario.id);
+    if (guia) return res.status(200).json({ guia });
+    return res.status(status).json(status === 200 ? { guia: null, guia_motivo: motivo } : { erro: motivo });
+  } catch (err) {
+    console.error("[apuracoes.controller] Erro ao emitir a guia:", err.message);
+    return res.status(500).json({ erro: "Erro ao emitir a guia" });
+  }
+}
+
+export async function reabrirApuracao(req, res) {
+  const motivo = typeof req.body?.motivo === "string" ? req.body.motivo.trim() : "";
+  if (!motivo || motivo.length > MOTIVO_MAXIMO) {
+    return res.status(400).json({ erro: `motivo é obrigatório e tem no máximo ${MOTIVO_MAXIMO} caracteres` });
+  }
+  const apuracao = await buscarApuracaoDoUsuario(req, res);
+  if (!apuracao) return;
+
+  // A receita do mês entra no RBT12 dos 12 meses seguintes. Lido antes de
+  // reabrir: uma falha aqui não deixa a reabertura sem a lista na resposta.
+  const { data: aprovadas, error: erroAprovadas } = await supabase.from("apuracoes")
+    .select("id, periodo_ano, periodo_mes")
+    .eq("cliente_id", apuracao.cliente_id)
+    .eq("status", "aprovado")
+    .order("periodo_ano")
+    .order("periodo_mes");
+  if (erroAprovadas) {
+    console.error("[apuracoes.controller] Erro ao buscar competências:", erroAprovadas.message);
+    return res.status(500).json({ erro: "Erro ao reabrir apuração" });
+  }
+
+  const { data, error } = await supabase.rpc("reabrir_apuracao", {
+    p_apuracao: apuracao.id,
+    p_motivo: motivo,
+    p_usuario: req.usuario.email || req.usuario.id,
+  });
+  if (error?.message === "apuracao_nao_aprovada") return res.status(409).json({ erro: "Apuração não está aprovada." });
+  if (error?.message === "guia_paga") {
+    return res.status(409).json({
+      erro: "A guia deste valor já está paga. A correção é a retificação no portal do Simples Nacional.",
+    });
+  }
+  if (error) {
+    console.error("[apuracoes.controller] Erro ao reabrir apuração:", error.message);
+    return res.status(500).json({ erro: "Erro ao reabrir apuração" });
+  }
+
+  const ordem = (a) => a.periodo_ano * 12 + a.periodo_mes;
+  const competenciasARevisar = aprovadas.filter((a) => ordem(a) > ordem(apuracao) && ordem(a) <= ordem(apuracao) + 12);
+  return res.status(200).json({ apuracao: data, competencias_a_revisar: competenciasARevisar });
 }
 
 // Desfazer um rascunho (#500): sem isso, um cálculo errado só saía do banco
@@ -1343,6 +1428,12 @@ export async function excluirApuracao(req, res) {
     .maybeSingle();
 
   if (error) {
+    // RESTRICT da FK: rascunho reaberto guarda o histórico da guia.
+    if (error.code === "23503") {
+      return res.status(409).json({
+        erro: "Esta apuração tem histórico de guia e não pode ser excluída. Corrija o valor e aprove de novo.",
+      });
+    }
     console.error("[apuracoes.controller] Erro ao excluir apuração:", error.message);
     return res.status(500).json({ erro: "Erro ao excluir apuração" });
   }
