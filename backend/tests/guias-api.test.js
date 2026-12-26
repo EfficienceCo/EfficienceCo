@@ -9,6 +9,7 @@ import { criarCenarioBanco, resetarBanco, lerTabela } from "./helpers/banco.js";
 import { iniciarApiTeste } from "./helpers/http.js";
 import { comStorageDescartavel } from "./helpers/servicos-externos.js";
 import { PERFIS } from "../src/config/perfis.js";
+import { varrearAlertasObrigacoes } from "../src/services/obrigacoes-alertas.service.js";
 
 beforeEach(resetarBanco);
 after(resetarBanco);
@@ -259,6 +260,25 @@ cenarioDe("#801: competência anterior pequena aprovada depois recalcula a guia 
   assert.deepEqual((await c.chamar(`/guias/${agosto.id}/documento-oficial`)).corpo, PDF);
 });
 
+cenarioDe("#801: o alerta de vencimento das obrigações cobre a guia pendente e para depois de paga", async (t) => {
+  const c = await montar(t);
+  await c.aprovar(await c.apurar(8, 500)); // vence 21/09/2026
+  const [guia] = (await c.listar()).guias;
+  const alertar = async (dia) => {
+    const avisos = [];
+    await varrearAlertasObrigacoes({
+      supabase: c.banco, hoje: new Date(`${dia}T12:00:00-03:00`),
+      criarNotificacao: async (...dados) => { avisos.push(JSON.stringify(dados)); },
+    });
+    return avisos;
+  };
+  const avisos = await alertar("2026-09-14"); // 7 dias antes
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0], /DAS 08\/2026/);
+  assert.equal((await c.pagar(guia.id)).status, 200);
+  assert.deepEqual(await alertar("2026-09-18"), []); // 3 dias antes, já paga
+});
+
 cenarioDe("#801: CNPJ corrigido no cadastro leva o diferido junto, somado ou não", async (t) => {
   const c = await montar(t);
   const trocarCnpj = (cnpj) => ok(c.banco.from("clientes").update({ cnpj }).eq("id", c.cliente.id));
@@ -283,11 +303,14 @@ cenarioDe("#801: caminho de arquivo de outro escritório gravado na guia não é
   const c = await montar(t);
   await c.aprovar(await c.apurar(8, 500));
   const [guia] = (await c.listar()).guias;
-  const alheio = `clientes/${c.outro.id}/segredo.pdf`;
+  const alheio = `clientes/${c.outro.id}/${randomUUID()}/comprovante_${randomUUID()}.pdf`;
   await ok(c.banco.storage.from("guias").upload(alheio, PDF, { contentType: "application/pdf", upsert: true }));
-  await ok(c.banco.from("guias").update({ documento_oficial_path: alheio, comprovante_path: alheio }).eq("id", guia.id));
-  for (const rota of ["documento-oficial", "comprovante"]) {
-    assert.equal((await c.chamar(`/guias/${guia.id}/${rota}`)).status, 404, rota);
+  const desvio = `clientes/${c.cliente.id}/../${alheio.slice("clientes/".length)}`;
+  for (const caminho of [alheio, desvio, desvio.replace("..", "%2e%2e")]) {
+    await ok(c.banco.from("guias").update({ documento_oficial_path: caminho, comprovante_path: caminho }).eq("id", guia.id));
+    for (const rota of ["documento-oficial", "comprovante"]) {
+      assert.equal((await c.chamar(`/guias/${guia.id}/${rota}`)).status, 404, `${rota} ${caminho}`);
+    }
   }
 });
 

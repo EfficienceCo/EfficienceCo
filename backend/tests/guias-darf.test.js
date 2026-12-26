@@ -275,6 +275,12 @@ cenarioDe("#801 DARF: cliente renomeado não derruba a guia nem o prazo da folha
   assert.match(lista.sem_guia[0].motivo, /CNPJ/);
   assert.equal((await lerTabela(c.banco, "obrigacoes")).length, 2);
 
+  // Outra folha paga no mesmo mês, com CNPJ: a soma parcial não reduz a guia já emitida.
+  const junho = await c.folha("2026-06", [{ ...A, ir: 200 }]);
+  await c.informar(junho, "2026-07-03");
+  assert.deepEqual(resumos((await c.listar()).guias), resumos(lista.guias));
+  await c.informar(junho, null);
+
   // Retirar a folha de propósito continua cancelando a guia.
   await c.informar(julho, null);
   assert.deepEqual(resumos((await c.listar()).guias), [[CNPJ_B, 7, "pendente", 80, "2026-08-20"]]);

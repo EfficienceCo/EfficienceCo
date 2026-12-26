@@ -232,8 +232,9 @@ BEGIN
     IF v_nova.status = 'pendente' AND v_obrigacao IS NULL THEN
       INSERT INTO obrigacoes (cliente_id, nome, tipo, data_vencimento, recorrente, status)
       VALUES (p.cliente_id,
-              COALESCE(p_nome_obrigacao, format('%s %s/%s', CASE p.tipo WHEN 'das' THEN 'DAS' ELSE 'DARF IRRF' END,
-                                                lpad(p.periodo_mes::text, 2, '0'), p.periodo_ano)),
+              COALESCE(p_nome_obrigacao, format('%s %s/%s%s', CASE p.tipo WHEN 'das' THEN 'DAS' ELSE 'DARF IRRF' END,
+                                                lpad(p.periodo_mes::text, 2, '0'), p.periodo_ano,
+                                                CASE p.tipo WHEN 'darf_irrf' THEN ' - ' || p.nome_contribuinte ELSE '' END)),
               'eventual', p.vencimento, false, 'pendente')
       RETURNING id INTO v_obrigacao;
     ELSIF v_nova.status = 'pendente' THEN

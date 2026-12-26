@@ -111,10 +111,11 @@ function irrfPorEmpresaEMes({ processamentos, calculos, cliente }) {
 const difere = (guia, alvo) =>
   centavos(guia.valor) !== (alvo?.centavos ?? 0) || (alvo?.centavos > 0 && guia.vencimento !== alvo.vencimento);
 
-// O imposto existe, só perdeu o CNPJ (cliente renomeado, planilha sem cnpj_empresa): a guia e o
-// prazo ficam, e a empresa aparece como pendência.
-const perdeuCnpj = (guia, semCnpj) => semCnpj.some((p) => p.data_pagamento && chaveGuia("", p) === chaveGuia("", guia) &&
-  chaveNome(p.empresa) === chaveNome(guia.nome_contribuinte));
+// O imposto existe, só perdeu o CNPJ (cliente renomeado, planilha sem cnpj_empresa): a guia não
+// diminui nem some, o prazo fica, e a empresa aparece como pendência.
+const perdeuCnpj = (guia, alvo, semCnpj) => guia && (alvo?.centavos ?? 0) < centavos(guia.valor) &&
+  semCnpj.some((p) => p.data_pagamento && chaveGuia("", p) === chaveGuia("", guia) &&
+    chaveNome(p.empresa) === chaveNome(guia.nome_contribuinte));
 
 // A guia que não pode mais mudar: a própria, se paga, ou a paga que já somou a diferida.
 function guiaPagaDe(guia, vigentes) {
@@ -182,7 +183,7 @@ async function reconciliar(clienteId, usuarioId) {
         const paga = guia && guiaPagaDe(guia, vigentes);
         if (paga) {
           await avisarPaga(paga, guia, alvo);
-        } else if (!alvo && perdeuCnpj(guia, semCnpj)) {
+        } else if (perdeuCnpj(guia, alvo, semCnpj)) {
           continue;
         } else if (guia ? difere(guia, alvo) : alvo.centavos > 0) {
           emitiu = true;
@@ -292,7 +293,7 @@ export async function pendenciasDarf(clienteId) {
     const alvo = desejado.get(chave);
     // Paga não é pendência: a diferença está no aviso dela.
     if (guia ? guiaPagaDe(guia, vigentes) || !difere(guia, alvo) : !alvo.centavos) continue;
-    if (!alvo && perdeuCnpj(guia, semCnpj)) continue;
+    if (perdeuCnpj(guia, alvo, semCnpj)) continue;
     const base = alvo ?? guia;
     semGuia.push({
       tipo: "darf_irrf",

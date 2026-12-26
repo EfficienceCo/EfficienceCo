@@ -237,7 +237,8 @@ test("diferidas fora de ordem se juntam quando o saldo chega a R$ 10,00", async 
   let [janeiro, fevereiro] = await vigentes(c);
   assert.deepEqual([resumo(janeiro), resumo(fevereiro)], [[1, "diferida", 6, 0, 6], [2, "pendente", 6, 6, 12]]);
   assert.equal(janeiro.absorvida_por, fevereiro.id);
-  assert.deepEqual((await obrigacoes(c)).map((o) => o.id), [fevereiro.obrigacao_id]);
+  assert.deepEqual((await obrigacoes(c)).map((o) => [o.id, o.nome]),
+    [[fevereiro.obrigacao_id, "DARF IRRF 02/2026 - Empresa Sintética"]]);
 
   // 4,00 + 5,00 não chega; corrigido para 5,00 + 5,00, chega exatamente a 10,00.
   const cnpj = OUTRO_CNPJ;
