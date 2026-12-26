@@ -17,6 +17,7 @@ export class PagamentoRecusado extends Error {
   }
 }
 
+const chaveNome = (nome) => nome.trim().toLowerCase();
 const centavos = (valor) => Math.round(Number(valor) * 100);
 const periodoDe = (data) => ({ periodo_ano: Number(data.slice(0, 4)), periodo_mes: Number(data.slice(5, 7)) });
 const chaveGuia = (cnpj, g) => `${cnpj}|${g.periodo_ano}-${String(g.periodo_mes).padStart(2, "0")}`;
@@ -66,16 +67,16 @@ function irrfPorEmpresaEMes({ processamentos, calculos, cliente }) {
     for (const linha of linhas) {
       const informado = cnpjs.get(linha.empresa);
       const cnpj = cnpjValido(informado) ? informado : null;
-      const chave = cnpj ?? `nome:${linha.empresa.trim().toLowerCase()}`;
+      const chave = cnpj ?? `nome:${chaveNome(linha.empresa)}`;
       const empresa = empresas.get(chave) ?? { cnpj, empresa: linha.empresa, centavos: 0 };
       empresa.centavos += centavos(linha.ir);
       empresas.set(chave, empresa);
     }
 
     for (const { cnpj, empresa, centavos: valor } of empresas.values()) {
-      const nome = `${empresa.trim().toLowerCase()}|${p.mes_referencia}`;
+      const nome = `${chaveNome(empresa)}|${p.mes_referencia}`;
       const pendencia = {
-        tipo: "darf_irrf", processamento_id: p.id, empresa, cnpj,
+        tipo: "darf_irrf", processamento_id: p.id, data_pagamento: p.data_pagamento, empresa, cnpj,
         ...periodoDe(p.data_pagamento ?? p.mes_referencia), valor: valor / 100,
       };
       if (!cnpj) {
@@ -109,6 +110,11 @@ function irrfPorEmpresaEMes({ processamentos, calculos, cliente }) {
 
 const difere = (guia, alvo) =>
   centavos(guia.valor) !== (alvo?.centavos ?? 0) || (alvo?.centavos > 0 && guia.vencimento !== alvo.vencimento);
+
+// O imposto existe, só perdeu o CNPJ (cliente renomeado, planilha sem cnpj_empresa): a guia e o
+// prazo ficam, e a empresa aparece como pendência.
+const perdeuCnpj = (guia, semCnpj) => semCnpj.some((p) => p.data_pagamento && chaveGuia("", p) === chaveGuia("", guia) &&
+  chaveNome(p.empresa) === chaveNome(guia.nome_contribuinte));
 
 // A guia que não pode mais mudar: a própria, se paga, ou a paga que já somou a diferida.
 function guiaPagaDe(guia, vigentes) {
@@ -163,7 +169,7 @@ async function emitir(clienteId, alvo, usuarioId) {
 // duas folhas podem concluir ao mesmo tempo.
 async function reconciliar(clienteId, usuarioId) {
   for (let volta = 0; volta < 3; volta += 1) {
-    const { desejado } = irrfPorEmpresaEMes(await carregarFolhas(clienteId, await concluidas(clienteId)));
+    const { desejado, semCnpj } = irrfPorEmpresaEMes(await carregarFolhas(clienteId, await concluidas(clienteId)));
     const vigentes = await guiasVigentes(clienteId);
     const porChave = new Map(vigentes.map((g) => [chaveGuia(g.cnpj, g), g]));
     const falhas = [];
@@ -176,6 +182,8 @@ async function reconciliar(clienteId, usuarioId) {
         const paga = guia && guiaPagaDe(guia, vigentes);
         if (paga) {
           await avisarPaga(paga, guia, alvo);
+        } else if (!alvo && perdeuCnpj(guia, semCnpj)) {
+          continue;
         } else if (guia ? difere(guia, alvo) : alvo.centavos > 0) {
           emitiu = true;
           await emitir(clienteId, alvo ?? {
@@ -209,15 +217,17 @@ export async function atualizarDarfAposFolha({ id, cliente_id: clienteId, status
     const anteriores = processamentos.slice(processamentos.indexOf(atual) + 1)
       .filter((p) => p.mes_referencia === atual.mes_referencia && p.data_pagamento);
     if (!anteriores.length) return;
-    // Só da folha da mesma empresa: outra planilha do mês pode ter sido paga em outro dia.
+    // A data vale para a planilha inteira: só herda se toda empresa dela já tinha data, e a mesma.
+    // Adivinhar poderia mudar o DARF de mês ou repetir um já pago; sem data, vira pendência.
     const { calculos, cliente } = await carregarFolhas(clienteId, [atual, ...anteriores]);
     const cnpjsDe = (p) => [...resolverCnpjsEmpresas(calculos.get(p.id) ?? [], cliente).values()].filter(Boolean);
-    const meus = new Set(cnpjsDe(atual));
-    const origem = anteriores.find((p) => cnpjsDe(p).some((cnpj) => meus.has(cnpj)));
-    if (!origem) return;
-    await exigir(supabase.from("processamentos_folha").update({ data_pagamento: origem.data_pagamento })
+    const datas = new Set(cnpjsDe(atual).map((cnpj) =>
+      anteriores.find((p) => cnpjsDe(p).includes(cnpj))?.data_pagamento));
+    const [data] = datas;
+    if (datas.size !== 1 || !data) return;
+    await exigir(supabase.from("processamentos_folha").update({ data_pagamento: data })
       .eq("id", id).eq("cliente_id", clienteId).is("data_pagamento", null));
-    atual.data_pagamento = origem.data_pagamento;
+    atual.data_pagamento = data;
   }
   if (atual.data_pagamento) await reconciliar(clienteId, null);
 }
@@ -282,6 +292,7 @@ export async function pendenciasDarf(clienteId) {
     const alvo = desejado.get(chave);
     // Paga não é pendência: a diferença está no aviso dela.
     if (guia ? guiaPagaDe(guia, vigentes) || !difere(guia, alvo) : !alvo.centavos) continue;
+    if (!alvo && perdeuCnpj(guia, semCnpj)) continue;
     const base = alvo ?? guia;
     semGuia.push({
       tipo: "darf_irrf",

@@ -239,6 +239,47 @@ cenarioDe("#801 DARF: reenvio substitui, planilha só da empresa B preserva a A 
   assert.deepEqual(final.sem_guia, []);
 });
 
+cenarioDe("#801 DARF: planilha com empresas pagas em dias diferentes não herda data nem repete DARF pago", async (t) => {
+  const c = await montar(t);
+  const soA = await c.folha("2026-07", [{ ...A, ir: 300 }]);
+  await c.informar(soA, "2026-08-05");
+  const soB = await c.folha("2026-07", [{ ...B, ir: 80 }]);
+  await c.informar(soB, "2026-07-31");
+  await c.pagar((await c.listar("?ano=2026&mes=8")).guias[0]);
+
+  const juntas = await c.folha("2026-07", [{ ...A, ir: 300 }, { ...B, ir: 80 }], { status: "calculado" });
+  await c.concluir(juntas);
+  assert.equal((await c.processamento(juntas.id)).data_pagamento, null);
+  const lista = await c.listar();
+  assert.deepEqual(resumos(lista.guias), [
+    [CNPJ, 8, "paga", 300, "2026-09-18"], [CNPJ_B, 7, "pendente", 80, "2026-08-20"],
+  ]);
+  assert.ok(lista.guias.every((g) => g.aviso === null));
+  assert.deepEqual(pendencias(lista).sort(), [[A.empresa, 7, 300], [B.empresa, 7, 80]].sort());
+  // À mão, a data que repetiria o DARF pago é recusada.
+  assert.equal((await c.pagamento(juntas, "2026-07-31")).status, 409);
+});
+
+cenarioDe("#801 DARF: cliente renomeado não derruba a guia nem o prazo da folha sem cnpj_empresa", async (t) => {
+  const c = await montar(t);
+  const julho = await c.folha("2026-07", [{ empresa: A.empresa, ir: 300 }]);
+  await c.informar(julho, "2026-07-31");
+  await ok(c.banco.from("clientes").update({ nome: "Padaria Renomeada Ltda" }).eq("id", c.cliente.id));
+  const soB = await c.folha("2026-07", [{ ...B, ir: 80 }]);
+  await c.informar(soB, "2026-07-31");
+  const lista = await c.listar();
+  assert.deepEqual(resumos(lista.guias), [
+    [CNPJ, 7, "pendente", 300, "2026-08-20"], [CNPJ_B, 7, "pendente", 80, "2026-08-20"],
+  ]);
+  assert.deepEqual(pendencias(lista), [[A.empresa, 7, 300]]);
+  assert.match(lista.sem_guia[0].motivo, /CNPJ/);
+  assert.equal((await lerTabela(c.banco, "obrigacoes")).length, 2);
+
+  // Retirar a folha de propósito continua cancelando a guia.
+  await c.informar(julho, null);
+  assert.deepEqual(resumos((await c.listar()).guias), [[CNPJ_B, 7, "pendente", 80, "2026-08-20"]]);
+});
+
 cenarioDe("#801 DARF: guia paga bloqueia a mudança de data e o reprocessamento só avisa, uma vez", async (t) => {
   const c = await montar(t);
   const julho = await c.folha("2026-07", [{ ...A, ir: 6 }]);

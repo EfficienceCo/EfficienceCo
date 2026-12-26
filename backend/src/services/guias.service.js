@@ -61,6 +61,21 @@ export async function emitirGuiaDas(apuracao, usuarioId) {
     return valor === 0 ? { status: 200, motivo: MOTIVO_VALOR_ZERO } : { status: 422, motivo: semCnpj };
   }
 
+  // CNPJ corrigido no cadastro: o diferido de meses anteriores ficou no CNPJ antigo e não seria
+  // somado. Reemite primeiro, do mais antigo ao mais novo.
+  const { data: antigas, error: erroAntigas } = await supabase
+    .from("guias").select("apuracao_id, periodo_ano, periodo_mes")
+    .eq("cliente_id", apuracao.cliente_id).eq("tipo", "das").eq("status", "diferida")
+    .neq("cnpj", soDigitos(cliente.cnpj)).order("periodo_ano").order("periodo_mes");
+  if (erroAntigas) throw erroAntigas;
+  const ordem = (p) => p.periodo_ano * 12 + p.periodo_mes;
+  for (const antiga of antigas.filter((g) => ordem(g) < ordem(apuracao))) {
+    const { data, error: erroApuracao } = await supabase
+      .from("apuracoes").select("*").eq("id", antiga.apuracao_id).single();
+    if (erroApuracao) throw erroApuracao;
+    await emitirGuiaDas(data, usuarioId);
+  }
+
   // Só para saber se a emissão criou uma guia nova (e então registrar o evento).
   const { data: anterior, error: erroAnterior } = await supabase
     .from("guias").select("id").eq("apuracao_id", apuracao.id).neq("status", "substituida").maybeSingle();

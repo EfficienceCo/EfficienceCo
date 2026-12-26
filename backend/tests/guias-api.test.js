@@ -259,6 +259,38 @@ cenarioDe("#801: competência anterior pequena aprovada depois recalcula a guia 
   assert.deepEqual((await c.chamar(`/guias/${agosto.id}/documento-oficial`)).corpo, PDF);
 });
 
+cenarioDe("#801: CNPJ corrigido no cadastro leva o diferido junto, somado ou não", async (t) => {
+  const c = await montar(t);
+  const trocarCnpj = (cnpj) => ok(c.banco.from("clientes").update({ cnpj }).eq("id", c.cliente.id));
+  await c.aprovar(await c.apurar(5, 3));
+  await c.aprovar(await c.apurar(6, 4));
+  await trocarCnpj(TERCEIRO_CNPJ);
+  const julho = await c.apurar(7, 900);
+  await c.aprovar(julho);
+  const situacao = async () => (await c.listar()).guias
+    .map((g) => [g.cnpj, g.periodo_mes, g.status, g.valor_total]).sort((a, b) => a[1] - b[1]);
+  const esperado = (cnpj) => [[cnpj, 5, "diferida", 3], [cnpj, 6, "diferida", 4], [cnpj, 7, "pendente", 907]];
+  assert.deepEqual(await situacao(), esperado(TERCEIRO_CNPJ));
+
+  // Já somado: reemitir a guia no CNPJ certo não perde os 7,00.
+  await trocarCnpj(CNPJ);
+  assert.equal((await c.chamar(`/apuracoes/${julho.id}/guia`, "POST")).status, 200);
+  assert.deepEqual(await situacao(), esperado(CNPJ));
+  assert.equal((await c.tabela("obrigacoes")).length, 1);
+});
+
+cenarioDe("#801: caminho de arquivo de outro escritório gravado na guia não é baixado", async (t) => {
+  const c = await montar(t);
+  await c.aprovar(await c.apurar(8, 500));
+  const [guia] = (await c.listar()).guias;
+  const alheio = `clientes/${c.outro.id}/segredo.pdf`;
+  await ok(c.banco.storage.from("guias").upload(alheio, PDF, { contentType: "application/pdf", upsert: true }));
+  await ok(c.banco.from("guias").update({ documento_oficial_path: alheio, comprovante_path: alheio }).eq("id", guia.id));
+  for (const rota of ["documento-oficial", "comprovante"]) {
+    assert.equal((await c.chamar(`/guias/${guia.id}/${rota}`)).status, 404, rota);
+  }
+});
+
 cenarioDe("#801: reabrir, corrigir e aprovar de novo deixa uma guia vigente; a obrigação fica travada no meio", async (t) => {
   const c = await montar(t);
   const agosto = await c.apurar(8, 500);

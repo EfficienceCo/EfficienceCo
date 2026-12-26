@@ -152,7 +152,8 @@ async function baixarDoBucket(req, res, coluna, nomeBase) {
   const guia = await buscarDoUsuario(req, res);
   if (!guia) return;
   const caminho = guia[coluna];
-  if (!caminho) return res.status(404).json({ erro: "Arquivo não encontrado" });
+  // O storage usa a chave de serviço: o prefixo impede que um caminho forjado alcance outro escritório.
+  if (!caminho?.startsWith(`clientes/${guia.cliente_id}/`)) return res.status(404).json({ erro: "Arquivo não encontrado" });
 
   const { data, error } = await supabase.storage.from(BUCKET_GUIAS).download(caminho);
   if (error) return falhar(res, "Erro ao baixar o arquivo", error);
