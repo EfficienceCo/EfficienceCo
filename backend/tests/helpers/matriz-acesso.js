@@ -125,6 +125,17 @@ export const MATRIZ = {
   "GET /balancetes/:id/pdf": jwt(TODOS),
   "POST /balancetes/:id/reabrir": jwt(ADMINS),
 
+  // --- honorários (#802): valor cobrado é do dono; o funcionário só consulta ---
+  "GET /honorarios": jwt(TODOS),
+  "POST /honorarios": jwt(ADMINS),
+  "PATCH /honorarios/:id": jwt(ADMINS),
+  "GET /honorarios/:id/reajustes": jwt(TODOS),
+  "GET /honorarios/reajustes": jwt(TODOS),
+  "POST /honorarios/reajustes/calcular": jwt(ADMINS),
+  "PATCH /honorarios/reajustes/:id": jwt(ADMINS),
+  "POST /honorarios/reajustes/:id/confirmar": jwt(ADMINS),
+  "GET /honorarios/reajustes/:id/aditivo": jwt(TODOS),
+
   // --- conciliações ---
   "POST /conciliacoes/extrato": jwt(TODOS),
   "GET /conciliacoes/extrato": jwt(TODOS),
