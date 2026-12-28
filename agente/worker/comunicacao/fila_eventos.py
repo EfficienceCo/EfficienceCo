@@ -32,6 +32,22 @@ def enfileirar_evento(descricao, sucesso):
         _salvar_fila(fila)
         print(f"[fila] Evento salvo na fila ({len(fila)} pendente(s))")
 
+def enfileirar_recebimento(dados):
+    """DOC-PEND (#803): aviso de documento recebido que o backend ainda não confirmou."""
+    with _lock:
+        fila = _ler_fila()
+        fila.append({"recebimento": dados, "timestamp_original": datetime.now().isoformat()})
+        _salvar_fila(fila)
+        print(f"[fila] Recebimento salvo na fila ({len(fila)} pendente(s))")
+
+
+def recusa_definitiva(erro):
+    """4xx que repetir não resolve. Licença (401), tempo esgotado e excesso de pedidos voltam a tentar,
+    e 404 também: é o backend que ainda não tem a rota (ela nunca responde 404 pelo conteúdo)."""
+    status = getattr(erro, "status_code", 0)
+    return 400 <= status < 500 and status not in (401, 404, 408, 429)
+
+
 def reenviar_fila():
     import comunicacao.api_client as client
 
@@ -46,6 +62,14 @@ def reenviar_fila():
 
     for evento in fila:
         try:
+            if "recebimento" in evento:
+                client.post(
+                    "/cobranca-documentos/recebimentos",
+                    evento["recebimento"],
+                    timeout=5,
+                    addToHeaders={"x-licenca-token": client.LICENSE_TOKEN},
+                )
+                continue
             client.post(
                 "/eventos",
                 {
@@ -56,7 +80,10 @@ def reenviar_fila():
                 timeout=5,
                 addToHeaders={"x-licenca-token": client.LICENSE_TOKEN}
             )
-        except Exception:
+        except Exception as e:
+            if "recebimento" in evento and recusa_definitiva(e):
+                print(f"[fila] Recebimento recusado pelo servidor, descartado: {e}")
+                continue
             pendentes.append(evento)
 
     with _lock:

@@ -18,7 +18,7 @@ export function emailConfigurado() {
  * Lança em caso de falha. `erro.naoEnviado === true` garante que o servidor não aceitou a
  * mensagem (pode repetir); sem a marca não dá para saber, e repetir arrisca duplicar.
  */
-export async function enviarEmail({ para, assunto, texto, anexos = [] }) {
+export async function enviarEmail({ para, assunto, texto, anexos = [], responderPara, cabecalhos }) {
   if (!emailValido(para)) throw Object.assign(new Error("Endereço de e-mail inválido"), { naoEnviado: true });
 
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
@@ -48,6 +48,8 @@ export async function enviarEmail({ para, assunto, texto, anexos = [] }) {
       subject: String(assunto).replace(/[\r\n]+/g, " "),
       text: texto,
       attachments: anexos,
+      ...(responderPara && { replyTo: { name: "", address: responderPara } }),
+      ...(cabecalhos && { headers: cabecalhos }),
     });
   } catch (erro) {
     // responseCode = o servidor respondeu recusando.

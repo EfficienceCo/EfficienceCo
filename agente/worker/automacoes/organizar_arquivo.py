@@ -1,10 +1,12 @@
 """Ação composta: classificar → renomear → resolver empresa/subpasta → mover."""
 
+import hashlib
 import os
 import shutil
 from datetime import datetime
 
 from automacoes.renomear_arquivo import renomear_arquivo
+from comunicacao.reportar_evento import reportar_recebimento
 from core.estrutura_pastas import (
     PASTA_NAO_CLASSIFICADO,
     criar_estrutura_empresa_em,
@@ -12,7 +14,9 @@ from core.estrutura_pastas import (
     subpasta_para_tipo,
 )
 from core.identificar_empresa import identificar_empresa
+from core.extrair_texto import extrair_texto
 from core.identificar_tipo import obter_tipo
+from core.sinais_documento import extrair_competencia, extrair_contas
 from core.utils import validar_caminho
 
 
@@ -46,6 +50,24 @@ def _mover_para(origem, pasta_destino):
 def _destino_nao_classificado(caminho_atual, regra):
     pasta_origem = regra.get("pasta_origem") or os.path.dirname(caminho_atual)
     return os.path.join(pasta_origem, PASTA_NAO_CLASSIFICADO)
+
+
+def _avisar_recebimento(nome_original, destino, tipo, empresa):
+    """DOC-PEND (#803). O texto do documento não sai do computador; falha aqui não desfaz a organização."""
+    try:
+        texto = extrair_texto(destino)
+        with open(destino, "rb") as f:
+            sha256 = hashlib.file_digest(f, "sha256").hexdigest()
+        reportar_recebimento({
+            "tipo": tipo,
+            "empresa": empresa,
+            "arquivo": nome_original[-255:],
+            "competencia": extrair_competencia(nome_original, texto),
+            "contas": extrair_contas(nome_original, texto),
+            "sha256": sha256,
+        })
+    except Exception as e:
+        print(f"[organizar_arquivo] Recebimento não avisado: {e}")
 
 
 def organizar_arquivo(caminho, regra):
@@ -120,4 +142,6 @@ def organizar_arquivo(caminho, regra):
         f"[organizar_arquivo] {os.path.basename(caminho_atual)} -> "
         f"{nome_empresa}/{os.path.relpath(destino_dir, pasta_empresa)}"
     )
-    return _mover_para(caminho_atual, destino_dir)
+    destino = _mover_para(caminho_atual, destino_dir)
+    _avisar_recebimento(os.path.basename(caminho), destino, tipo, nome_empresa)
+    return destino
