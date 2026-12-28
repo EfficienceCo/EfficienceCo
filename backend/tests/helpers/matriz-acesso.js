@@ -125,6 +125,32 @@ export const MATRIZ = {
   "GET /balancetes/:id/pdf": jwt(TODOS),
   "POST /balancetes/:id/reabrir": jwt(ADMINS),
 
+  // --- honorários (#802): valor cobrado é do dono; o funcionário só consulta ---
+  "GET /honorarios": jwt(TODOS),
+  "POST /honorarios": jwt(ADMINS),
+  "PATCH /honorarios/:id": jwt(ADMINS),
+  "GET /honorarios/:id/reajustes": jwt(TODOS),
+  "GET /honorarios/reajustes": jwt(TODOS),
+  "POST /honorarios/reajustes/calcular": jwt(ADMINS),
+  "PATCH /honorarios/reajustes/:id": jwt(ADMINS),
+  "POST /honorarios/reajustes/:id/confirmar": jwt(ADMINS),
+  "GET /honorarios/reajustes/:id/aditivo": jwt(TODOS),
+
+  // --- cobrança de documentos (#803): o funcionário consulta; cadastro e envio são do dono ---
+  "POST /cobranca-documentos/recebimentos": agente(AGENTE_TOKEN),
+  "GET /cobranca-documentos/empresas": jwt(TODOS),
+  "POST /cobranca-documentos/empresas": jwt(ADMINS),
+  "PATCH /cobranca-documentos/empresas/:id": jwt(ADMINS),
+  "GET /cobranca-documentos/empresas/:id/documentos": jwt(TODOS),
+  "POST /cobranca-documentos/empresas/:id/documentos": jwt(ADMINS),
+  "POST /cobranca-documentos/empresas/:id/lembrete": jwt(ADMINS),
+  "PATCH /cobranca-documentos/documentos/:id": jwt(ADMINS),
+  "GET /cobranca-documentos/pendencias": jwt(TODOS),
+  "PATCH /cobranca-documentos/pendencias/:id": jwt(ADMINS),
+  "GET /cobranca-documentos/historico": jwt(TODOS),
+  "GET /cobranca-documentos/config": jwt(TODOS),
+  "PUT /cobranca-documentos/config": jwt(ADMINS),
+
   // --- conciliações ---
   "POST /conciliacoes/extrato": jwt(TODOS),
   "GET /conciliacoes/extrato": jwt(TODOS),
