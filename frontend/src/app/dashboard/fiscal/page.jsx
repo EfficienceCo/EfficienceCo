@@ -1,6 +1,6 @@
 'use client';
 
-import AutomacaoCard from '../../../components/dashboard/AutomacaoCard';
+import AreaPage from '../../../components/dashboard/AreaPage';
 import {
   CalculadoraIcon,
   CifraoIcon,
@@ -92,19 +92,10 @@ const AUTOMACOES = [
 
 export default function FiscalAreaPage() {
   return (
-    <main className="space-y-6 p-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-zinc-900">Fiscal</h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          Automações tributárias e de escrituração.
-        </p>
-      </header>
-
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {AUTOMACOES.map((automacao) => (
-          <AutomacaoCard key={automacao.nome} {...automacao} />
-        ))}
-      </section>
-    </main>
+    <AreaPage
+      titulo="Fiscal"
+      descricao="Automações tributárias e de escrituração."
+      automacoes={AUTOMACOES}
+    />
   );
 }

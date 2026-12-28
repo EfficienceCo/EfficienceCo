@@ -4,38 +4,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { listarProximasObrigacoes } from '../../services/obrigacoes.service';
 import { calcularDiasRestantes, calcularFaixaPrazo, CLASSE_BADGE_FAIXA } from '../../lib/prazoUrgencia';
 import WidgetCard from './WidgetCard';
+import { obterMensagemErro } from '../../lib/erros';
+import { formatarData } from '../../lib/formatadores';
+import { normalizarLista } from '../../lib/respostas';
 
 const DIAS_PADRAO = 7;
 const LIMITE_VISUAL = 5;
-
-function obterMensagemErro(error) {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    'Não foi possível carregar as obrigações.'
-  );
-}
-
-function normalizarObrigacoes(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
-
-  if (Array.isArray(payload?.items)) {
-    return payload.items;
-  }
-
-  if (Array.isArray(payload?.obrigacoes)) {
-    return payload.obrigacoes;
-  }
-
-  return [];
-}
 
 function obterTituloObrigacao(obrigacao, index) {
   return (
@@ -75,19 +49,6 @@ function classeBadgeObrigacao(obrigacao) {
   return CLASSE_BADGE_FAIXA[calcularFaixaPrazo(dias)];
 }
 
-function formatarData(data) {
-  if (!data) {
-    return 'Sem vencimento';
-  }
-
-  const valor = new Date(data);
-  if (Number.isNaN(valor.getTime())) {
-    return 'Data inválida';
-  }
-
-  return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(valor);
-}
-
 export default function ProximasObrigacoesWidget() {
   const [obrigacoes, setObrigacoes] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -99,9 +60,9 @@ export default function ProximasObrigacoesWidget() {
 
     try {
       const payload = await listarProximasObrigacoes({ dias: DIAS_PADRAO });
-      setObrigacoes(normalizarObrigacoes(payload));
+      setObrigacoes(normalizarLista(payload, 'obrigacoes'));
     } catch (error) {
-      setErro(obterMensagemErro(error));
+      setErro(obterMensagemErro(error, 'Não foi possível carregar as obrigações.'));
     } finally {
       setIsLoading(false);
     }
@@ -142,7 +103,7 @@ export default function ProximasObrigacoesWidget() {
         <ul className="space-y-2">
           {obrigacoes.slice(0, LIMITE_VISUAL).map((obrigacao, index) => {
             const titulo = obterTituloObrigacao(obrigacao, index);
-            const vencimento = formatarData(obterDataVencimento(obrigacao));
+            const vencimento = formatarData(obterDataVencimento(obrigacao), 'Sem vencimento');
             const status = obterStatus(obrigacao);
 
             return (

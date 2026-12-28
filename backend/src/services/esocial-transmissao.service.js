@@ -14,7 +14,6 @@ import {
 import {
   parseRetornoEnvio,
   parseRetornoProcessamento,
-  ErroRespostaESocial,
 } from "../utils/esocial-resposta.util.js";
 
 export class ErroTransmissaoESocial extends Error {
@@ -153,5 +152,3 @@ export async function transmitirEventoEsocial({
     protocoloEnvio: envio.protocoloEnvio,
   };
 }
-
-export { ErroRespostaESocial };

@@ -6,6 +6,8 @@ import { useAuth } from '../../../context/AuthContext';
 import { FecharIcon } from '../../../components/icons/AutomacaoIcons';
 import { atualizarCliente, criarCliente, listarClientes } from '../../../services/clientes.service';
 import { formatarCnpj } from '../../../utils/formatarCnpj';
+import { obterMensagemErro } from '../../../lib/erros';
+import { formatarDataHora } from '../../../lib/formatadores';
 
 const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
 
@@ -62,31 +64,6 @@ function validarDataInicioAtividade(valor) {
     return 'A data de início de atividade não pode ser futura.';
   }
   return '';
-}
-
-function obterMensagemErro(error, fallback) {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
-}
-
-function formatarDataHora(data) {
-  if (!data) {
-    return '-';
-  }
-
-  const valor = new Date(data);
-  if (Number.isNaN(valor.getTime())) {
-    return '-';
-  }
-
-  return new Intl.DateTimeFormat('pt-BR', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(valor);
 }
 
 function formatarStatus(status) {

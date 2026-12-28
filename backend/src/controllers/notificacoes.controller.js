@@ -1,12 +1,5 @@
 import supabase from "../config/database.js";
-import { PERFIS } from "../config/perfis.js";
-
-function resolverClienteId(req) {
-  if (req.usuario?.perfil === PERFIS.ADMIN_EFFICIENCE) {
-    return req.query.cliente_id || req.body.cliente_id;
-  }
-  return req.usuario?.cliente_id;
-}
+import { pertenceAoCliente, resolverClienteId } from "../middlewares/permissao.middleware.js";
 
 export async function listarNotificacoes(req, res) {
   const clienteId = resolverClienteId(req);
@@ -51,10 +44,7 @@ export async function marcarComoLida(req, res) {
     return res.status(404).json({ erro: "Notificação não encontrada" });
   }
 
-  if (
-    req.usuario.perfil !== PERFIS.ADMIN_EFFICIENCE &&
-    notificacao.cliente_id !== req.usuario.cliente_id
-  ) {
+  if (!pertenceAoCliente(req, notificacao)) {
     return res.status(403).json({ erro: "Sem permissão para esta notificação" });
   }
 

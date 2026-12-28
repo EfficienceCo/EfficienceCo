@@ -53,6 +53,10 @@ supabase.from = function (tabela) {
       chamadas.push({ tabela, metodo: "eq", campo, valor });
       return builder;
     },
+    is(campo, valor) {
+      chamadas.push({ tabela, metodo: "is", campo, valor });
+      return builder;
+    },
     order() {
       return builder;
     },

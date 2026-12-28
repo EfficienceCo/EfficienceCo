@@ -1,6 +1,23 @@
 import ExcelJS from "exceljs";
-import PDFDocument from "pdfkit";
-import { arredondar, cnpjValido, cpfValido, normalizarCpf } from "../utils/comum.util.js";
+import {
+  arredondar,
+  cnpjValido,
+  cpfValido,
+  mascararCnpj,
+  normalizarCpf,
+} from "../utils/comum.util.js";
+import {
+  alturaDaLinha,
+  desenharCelula,
+  desenharHeaderTabela,
+  desenharLinhaCelulas,
+  desenharLinhaTabela,
+  documentoParaBuffer,
+  fecharSegmentoTabela,
+} from "../utils/pdf.util.js";
+
+// A guia do DAS (#811) importa daqui; a função mora em comum.util.js.
+export { mascararCnpj };
 
 // Spec de colunas da planilha de folha de pagamento — contrato entre
 // BK-FOLHA-TEMPLATE (gera) e BK-FOLHA-UPLOAD (valida). Ordem e nomes fixos.
@@ -940,12 +957,6 @@ export function mascararCpf(cpf) {
 }
 
 // 11222333000181 -> "11.222.333/0001-81".
-export function mascararCnpj(cnpj) {
-  const digitos = String(cnpj ?? "").replace(/\D/g, "");
-  if (digitos.length !== 14) return String(cnpj ?? "");
-  return `${digitos.slice(0, 2)}.${digitos.slice(2, 5)}.${digitos.slice(5, 8)}/${digitos.slice(8, 12)}-${digitos.slice(12)}`;
-}
-
 // Referência de hora extra/falta: 2.5 -> "2,5".
 export function formatarReferencia(valor) {
   return String(valor).replace(".", ",");
@@ -979,77 +990,6 @@ export function resolverCnpjsEmpresas(calculos, cliente) {
     }
   }
   return porEmpresa;
-}
-
-function documentoParaBuffer(montarConteudo) {
-  return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: "A4", margin: 50 });
-    const chunks = [];
-    doc.on("data", (chunk) => chunks.push(chunk));
-    doc.on("end", () => resolve(Buffer.concat(chunks)));
-    doc.on("error", reject);
-    montarConteudo(doc);
-    doc.end();
-  });
-}
-
-// Desenha uma célula com borda e, opcionalmente, um rótulo pequeno acima do valor
-// (padrão "grid de holerite": rótulo em cima, valor embaixo, sem centralização vertical).
-function desenharCelula(doc, x, y, largura, altura, texto, opcoes = {}) {
-  const { rotulo, alinhamento = "left", negrito = false, tamanho = 8 } = opcoes;
-  const padding = 3;
-  doc.lineWidth(0.5).rect(x, y, largura, altura).stroke();
-  if (rotulo) {
-    doc.font("Helvetica").fontSize(6).fillColor("black")
-      .text(rotulo, x + padding, y + 2, { width: largura - padding * 2 });
-    doc.font(negrito ? "Helvetica-Bold" : "Helvetica").fontSize(tamanho).fillColor("black")
-      .text(texto, x + padding, y + 11, { width: largura - padding * 2, align: alinhamento });
-  } else {
-    const offsetY = (altura - tamanho) / 2;
-    doc.font(negrito ? "Helvetica-Bold" : "Helvetica").fontSize(tamanho).fillColor("black")
-      .text(texto, x + padding, y + offsetY, { width: largura - padding * 2, align: alinhamento });
-  }
-}
-
-// Uma linha de células lado a lado, cada uma com sua própria largura (em pt).
-function desenharLinhaCelulas(doc, x, y, altura, colunas) {
-  let cursorX = x;
-  colunas.forEach((coluna) => {
-    desenharCelula(doc, cursorX, y, coluna.largura, altura, coluna.texto, coluna);
-    cursorX += coluna.largura;
-  });
-}
-
-// Header da tabela de verbas — extraído à parte porque é redesenhado no topo de cada
-// página caso a lista de verbas precise quebrar (raro, mas o layout precisa suportar).
-function desenharHeaderTabelaVerbas(doc, x, y, colunas) {
-  let cursorX = x;
-  colunas.forEach((coluna) => {
-    doc.font("Helvetica-Bold").fontSize(7).fillColor("black")
-      .text(coluna.rotulo, cursorX + 3, y + 5, { width: coluna.largura - 6, align: coluna.alinhamento || "left" });
-    cursorX += coluna.largura;
-  });
-}
-
-function desenharLinhaVerba(doc, x, y, colunas, linha) {
-  let cursorX = x;
-  colunas.forEach((coluna) => {
-    doc.font("Helvetica").fontSize(8).fillColor("black")
-      .text(linha[coluna.chave] ?? "", cursorX + 3, y + 3, { width: coluna.largura - 6, align: coluna.alinhamento || "left" });
-    cursorX += coluna.largura;
-  });
-}
-
-// Fecha um segmento da tabela de verbas com moldura externa + divisórias verticais entre
-// colunas — sem linha entre as linhas de dado, só a moldura (padrão do holerite de referência).
-function fecharSegmentoTabelaVerbas(doc, x, yTopo, yFim, colunas) {
-  const larguraTotal = colunas.reduce((soma, coluna) => soma + coluna.largura, 0);
-  doc.lineWidth(0.5).rect(x, yTopo, larguraTotal, yFim - yTopo).stroke();
-  let cursorX = x;
-  for (let i = 0; i < colunas.length - 1; i++) {
-    cursorX += colunas[i].largura;
-    doc.moveTo(cursorX, yTopo).lineTo(cursorX, yFim).stroke();
-  }
 }
 
 // Linhas de verba (proventos/descontos) a partir dos campos já calculados em folha_calculos.
@@ -1229,26 +1169,26 @@ export function gerarHoleritePDF(calculo, mesReferenciaFormatado, competencia) {
 
     const colunasVerba = COLUNAS_TABELA_VERBAS(larguraUtil);
     const alturaHeaderTabela = 16;
-    const alturaLinhaVerba = 14;
 
     let yTabelaTopo = y;
-    desenharHeaderTabelaVerbas(doc, x0, y, colunasVerba);
+    desenharHeaderTabela(doc, x0, y, colunasVerba);
     y += alturaHeaderTabela;
 
     montarLinhasVerbas(calculo, competencia).forEach((linha) => {
+      const alturaLinhaVerba = alturaDaLinha(doc, colunasVerba, linha);
       if (y + alturaLinhaVerba > limiteInferior) {
-        fecharSegmentoTabelaVerbas(doc, x0, yTabelaTopo, y, colunasVerba);
+        fecharSegmentoTabela(doc, x0, yTabelaTopo, y, colunasVerba);
         doc.addPage();
         houvePaginacao = true;
         y = doc.page.margins.top;
         yTabelaTopo = y;
-        desenharHeaderTabelaVerbas(doc, x0, y, colunasVerba);
+        desenharHeaderTabela(doc, x0, y, colunasVerba);
         y += alturaHeaderTabela;
       }
-      desenharLinhaVerba(doc, x0, y, colunasVerba, linha);
+      desenharLinhaTabela(doc, x0, y, colunasVerba, linha, alturaLinhaVerba);
       y += alturaLinhaVerba;
     });
-    fecharSegmentoTabelaVerbas(doc, x0, yTabelaTopo, y, colunasVerba);
+    fecharSegmentoTabela(doc, x0, yTabelaTopo, y, colunasVerba);
 
     const alturaBases = 26;
     const alturaTotalLiquido = 32;
@@ -1357,30 +1297,31 @@ export function gerarRelatorioFechamentoPDF({ empresa, cnpjEmpresa = null, mesRe
 
     const colunasFuncionarios = COLUNAS_TABELA_FUNCIONARIOS(larguraUtil);
     const alturaHeaderTabela = 16;
-    const alturaLinha = 14;
 
     let yTabelaTopo = y;
-    desenharHeaderTabelaVerbas(doc, x0, y, colunasFuncionarios);
+    desenharHeaderTabela(doc, x0, y, colunasFuncionarios);
     y += alturaHeaderTabela;
 
     calculos.forEach((calculo) => {
+      const linha = {
+        funcionario: calculo.funcionario,
+        cargo: calculo.cargo,
+        liquido: formatarDecimalBR(calculo.liquido),
+      };
+      const alturaLinha = alturaDaLinha(doc, colunasFuncionarios, linha);
       if (y + alturaLinha > limiteInferior) {
-        fecharSegmentoTabelaVerbas(doc, x0, yTabelaTopo, y, colunasFuncionarios);
+        fecharSegmentoTabela(doc, x0, yTabelaTopo, y, colunasFuncionarios);
         doc.addPage();
         houvePaginacao = true;
         y = doc.page.margins.top;
         yTabelaTopo = y;
-        desenharHeaderTabelaVerbas(doc, x0, y, colunasFuncionarios);
+        desenharHeaderTabela(doc, x0, y, colunasFuncionarios);
         y += alturaHeaderTabela;
       }
-      desenharLinhaVerba(doc, x0, y, colunasFuncionarios, {
-        funcionario: calculo.funcionario,
-        cargo: calculo.cargo,
-        liquido: formatarDecimalBR(calculo.liquido),
-      });
+      desenharLinhaTabela(doc, x0, y, colunasFuncionarios, linha, alturaLinha);
       y += alturaLinha;
     });
-    fecharSegmentoTabelaVerbas(doc, x0, yTabelaTopo, y, colunasFuncionarios);
+    fecharSegmentoTabela(doc, x0, yTabelaTopo, y, colunasFuncionarios);
 
     if (!houvePaginacao) {
       doc.lineWidth(0.8).rect(x0, yInicio, larguraUtil, y - yInicio).stroke();

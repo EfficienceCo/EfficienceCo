@@ -1,3 +1,5 @@
+import { arredondar } from "./comum.util.js";
+
 // Motor de cálculo do Simples Nacional: lógica pura, sem banco, sem Express.
 // Dado faturamento (RBT12 + receita do mês) e o Anexo da empresa, calcula a
 // alíquota efetiva e o DAS do mês.
@@ -56,10 +58,6 @@ const TABELAS_SIMPLES = {
 };
 
 const FATOR_R_LIMIAR = 0.28;
-
-function arredondarMoeda(valor) {
-  return Math.round((valor + Number.EPSILON) * 100) / 100;
-}
 
 // O PGDAS-D considera duas casas decimais sem arredondamento para o Fator R.
 // O EPSILON evita que um 0,28 exato representado como 0,27999999999999997 seja
@@ -148,7 +146,7 @@ export function calcularSimplesNacional({
 
   // O PGDAS-D usa todas as casas da alíquota no cálculo. Somente o valor
   // monetário final é arredondado para centavos.
-  const valor_das = arredondarMoeda(receita_mes * aliquota_efetiva);
+  const valor_das = arredondar(receita_mes * aliquota_efetiva);
 
   return {
     anexo_original: anexo,

@@ -25,7 +25,7 @@ import {
 } from "../services/folha-status.service.js";
 import { avancarChecklistFolha, MARCOS_FOLHA } from "../services/folha-checklist.service.js";
 import { marcarVigentes } from "../services/folha-listagem.service.js";
-import { resolverClienteId } from "../middlewares/permissao.middleware.js";
+import { aplicarIsolamentoCliente, pertenceAoCliente, resolverClienteId } from "../middlewares/permissao.middleware.js";
 import { PERFIS } from "../config/perfis.js";
 import { atualizarApuracoesAposFolha } from "./apuracoes.controller.js";
 
@@ -35,21 +35,6 @@ const REGEX_MES_REFERENCIA = /^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/;
 // não-admin e o handler responde 404 — nunca 403 — quando o processamento é de outro
 // tenant. 403 revelava a existência de UUIDs de outros clientes (enumeração). Mesmo
 // padrão de funcionarios.controller.js ("404 indistinguível de inexistente").
-function ehAdminEfficience(req) {
-  return req.usuario?.perfil === PERFIS.ADMIN_EFFICIENCE;
-}
-
-function processamentoPertenceAoCliente(req, processamento) {
-  return ehAdminEfficience(req) || processamento.cliente_id === resolverClienteId(req);
-}
-
-function aplicarIsolamentoCliente(query, req) {
-  if (ehAdminEfficience(req)) {
-    return query;
-  }
-  return query.eq("cliente_id", resolverClienteId(req));
-}
-
 export async function baixarTemplate(req, res) {
   console.log("[folha.controller] Gerando template de folha de pagamento");
 
@@ -222,7 +207,7 @@ export async function calcularFolha(req, res) {
   }
 
   // Isolamento multi-tenant: 404 nunca 403
-  if (!processamento || !processamentoPertenceAoCliente(req, processamento)) {
+  if (!pertenceAoCliente(req, processamento)) {
     return res.status(404).json({ erro: "Processamento não encontrado" });
   }
 
@@ -363,7 +348,7 @@ async function gerarSaidaFolhaCore(req, res) {
   }
 
   // Isolamento multi-tenant: 404 nunca 403
-  if (!processamento || !processamentoPertenceAoCliente(req, processamento)) {
+  if (!pertenceAoCliente(req, processamento)) {
     return res.status(404).json({ erro: "Processamento não encontrado" });
   }
 
@@ -795,7 +780,7 @@ export async function consultarStatusFolha(req, res) {
   }
 
   // Isolamento multi-tenant: 404 nunca 403
-  if (!processamento || !processamentoPertenceAoCliente(req, processamento)) {
+  if (!pertenceAoCliente(req, processamento)) {
     return res.status(404).json({ erro: "Processamento não encontrado" });
   }
 
@@ -861,7 +846,7 @@ export async function baixarArquivoFolha(req, res) {
   }
 
   // Isolamento multi-tenant: 404 nunca 403
-  if (!processamento || !processamentoPertenceAoCliente(req, processamento)) {
+  if (!pertenceAoCliente(req, processamento)) {
     return res.status(404).json({ erro: "Processamento não encontrado" });
   }
 

@@ -6,6 +6,10 @@ import { useAuth } from '../../../context/AuthContext';
 import { listarClientes } from '../../../services/clientes.service';
 import { buscarMetricas } from '../../../services/eficiencia.service';
 import { getStatusLicencaClienteLogado } from '../../../services/licencas.service';
+import { obterMensagemErro } from '../../../lib/erros';
+import { normalizarLista, obterIdCliente, obterNomeCliente } from '../../../lib/respostas';
+import { formatarData, formatarValor } from '../../../lib/formatadores';
+import Spinner from '../../../components/ui/Spinner';
 
 const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
 
@@ -25,39 +29,6 @@ const STATUS_LICENCA_META = {
   unlicensed: { label: 'Sem licença', classes: 'bg-zinc-100 text-zinc-700 ring-zinc-200' },
 };
 
-function obterMensagemErro(error, fallback = 'Não foi possível processar a solicitação.') {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
-}
-
-function normalizarClientes(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
-
-  if (Array.isArray(payload?.clientes)) {
-    return payload.clientes;
-  }
-
-  return [];
-}
-
-function obterIdCliente(cliente) {
-  return cliente?.id || cliente?.cliente_id || cliente?.clienteId || '';
-}
-
-function obterNomeCliente(cliente) {
-  return cliente?.nome || cliente?.razao_social || cliente?.email || obterIdCliente(cliente);
-}
-
 function formatarHoras(horas) {
   const numero = Number(horas);
   if (!Number.isFinite(numero)) {
@@ -66,40 +37,12 @@ function formatarHoras(horas) {
   return `${numero.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}h`;
 }
 
-function formatarValor(valor) {
-  const numero = Number(valor);
-  if (!Number.isFinite(numero)) {
-    return '-';
-  }
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(numero);
-}
-
-function formatarData(data) {
-  if (!data) {
-    return '-';
-  }
-  const valor = new Date(data);
-  if (Number.isNaN(valor.getTime())) {
-    return '-';
-  }
-  return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(valor);
-}
-
 function obterStatusLicencaMeta(status) {
   return (
     STATUS_LICENCA_META[status] || {
       label: status || '-',
       classes: 'bg-zinc-100 text-zinc-700 ring-zinc-200',
     }
-  );
-}
-
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-700"
-    />
   );
 }
 
@@ -157,7 +100,7 @@ export default function EfficiencePage() {
 
     try {
       const data = await listarClientes();
-      setClientes(normalizarClientes(data));
+      setClientes(normalizarLista(data, 'clientes'));
     } catch (error) {
       setErroClientes(obterMensagemErro(error, 'Não foi possível carregar os clientes.'));
     } finally {

@@ -1,19 +1,5 @@
 import api from './api';
-
-// Remove chaves undefined e devolve undefined se não sobrar nada, para o axios
-// omitir o parâmetro em vez de mandar "campo=undefined" na querystring — mesmo
-// padrão de esocial.service.js / fiscal.service.js.
-function montarParams(params = {}) {
-  const limpos = {};
-
-  for (const [chave, valor] of Object.entries(params)) {
-    if (valor !== undefined && valor !== null && valor !== '') {
-      limpos[chave] = valor;
-    }
-  }
-
-  return Object.keys(limpos).length > 0 ? limpos : undefined;
-}
+import { montarParams } from './params.util';
 
 // ---------------------------------------------------------------------------
 // Certificado Digital (b3 — CD-2/CD-4). Motor de prazo/alerta: sem XML, sem

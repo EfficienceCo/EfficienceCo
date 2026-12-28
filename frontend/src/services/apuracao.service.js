@@ -1,22 +1,5 @@
 import api from './api';
-
-function montarParams({ clienteId, mes, ano } = {}) {
-  const params = {};
-
-  if (clienteId !== undefined) {
-    params.clienteId = clienteId;
-  }
-
-  if (mes !== undefined) {
-    params.mes = mes;
-  }
-
-  if (ano !== undefined) {
-    params.ano = ano;
-  }
-
-  return Object.keys(params).length > 0 ? params : undefined;
-}
+import { montarParams } from './params.util';
 
 export async function calcularApuracao({ clienteId, mes, ano, regime }) {
   const response = await api.post('/apuracoes', { clienteId, mes, ano, regime });

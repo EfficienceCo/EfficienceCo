@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import PDFDocument from "pdfkit";
-import { decodificarOfx, parseOfx, inferirMesAno } from "../src/utils/ofx-parser.util.js";
+import { decodificarOfx, parseOfx, periodosDoExtrato } from "../src/utils/ofx-parser.util.js";
 import { executarMatching } from "../src/utils/conciliacao-matching.util.js";
 import {
   gerarRelatorioConciliacaoPDF,
@@ -103,7 +103,8 @@ describe("dataset QA-C 2026-10-12 — leitura do OFX", () => {
     const { banco, transacoes } = parseOfx(decodificarOfx(Buffer.from(montarOfxQaC(), "latin1")));
     assert.equal(banco, "0237");
     assert.equal(transacoes.length, 10);
-    assert.deepEqual(inferirMesAno(transacoes), { mes: 6, ano: 2024 });
+    const { mes, ano } = periodosDoExtrato(transacoes);
+    assert.deepEqual({ mes, ano }, { mes: 6, ano: 2024 });
     const t4 = transacoes.find((tr) => tr.id_banco === "T4");
     assert.equal(t4.data_lancamento, "2024-06-18", "fuso [-3:BRT] não desloca a data");
     assert.match(t4.descricao, /AÇÃO/, "Windows-1252 decodificado");

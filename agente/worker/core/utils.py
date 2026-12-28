@@ -1,6 +1,31 @@
 import os
 
 
+def somente_digitos(valor: str) -> str:
+    """Extrai apenas dígitos ASCII 0-9 (não usa str.isdigit — evita Unicode)."""
+    return "".join(c for c in valor if c in "0123456789")
+
+
+def criar_pastas_regras(regras, origem):
+    """Cria as pastas de origem e destino das regras. `origem` é o prefixo do log."""
+    pastas = {
+        regra[campo]
+        for regra in regras
+        for campo in ("pasta_origem", "pasta_destino")
+        if regra.get(campo)
+    }
+
+    for pasta in pastas:
+        try:
+            if not os.path.exists(pasta):
+                os.makedirs(pasta)
+                print(f"[{origem}] Pasta criada: {pasta}")
+        except PermissionError:
+            print(f"[{origem}] Sem permissão para criar: {pasta}")
+        except Exception as e:
+            print(f"[{origem}] Erro ao criar {pasta}: {e}")
+
+
 def resolver_pasta_base(pasta_base=None):
     """Resolve a raiz local do agente sem permitir override remoto.
 

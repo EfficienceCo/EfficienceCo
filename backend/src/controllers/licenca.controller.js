@@ -1,9 +1,6 @@
 import supabase from "../config/database.js";
+import { licencaVigente } from "../services/licenca.service.js";
 import { PERFIS } from "../middlewares/permissao.middleware.js";
-
-function calcularLicencaAtiva({ ativa, validade }) {
-  return Boolean(ativa && (!validade || new Date(validade) > new Date()));
-}
 
 function resolverStatusLicenca({ ativa, validade }) {
   if (ativa) {
@@ -18,7 +15,7 @@ function resolverStatusLicenca({ ativa, validade }) {
 }
 
 function montarRespostaLicenca(licenca, clienteId) {
-  const ativa = calcularLicencaAtiva(licenca || {});
+  const ativa = licencaVigente(licenca || {});
 
   return {
     ativa,

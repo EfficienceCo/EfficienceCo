@@ -24,10 +24,9 @@ from core.configuracao import (
 )
 from core.estrutura_pastas import criar_estrutura_empresa_em, resolver_destino
 from automacoes.nfe_assinatura import validar_assinatura_nfe
-from core.utils import validar_caminho, validar_nome
+from core.utils import somente_digitos, validar_caminho, validar_nome
 
 NS = {"nfe": "http://www.portalfiscal.inf.br/nfe"}
-_ASCII_DIGITS = "0123456789"
 PASTA_NAO_IDENTIFICADO = "nao_identificado"
 PASTA_EVENTOS_CANCELAMENTO = "eventos_cancelamento"
 # 404 no cancelamento após esgotar a espera pela nota (NFE-4 / #656).
@@ -133,17 +132,12 @@ def _validar_chave_protocolo(inf_prot: ET.Element, chave_nfe: str) -> None:
     ch_prot = (_text(inf_prot, "nfe:chNFe") or "").strip()
     if not ch_prot:
         raise ValueError("nfeProc sem chNFe no protocolo de autorização")
-    # Sem _somente_digitos: letra extra não pode virar match com a chave da nota.
-    if len(ch_prot) != 44 or _somente_digitos(ch_prot) != ch_prot:
+    # Sem somente_digitos: letra extra não pode virar match com a chave da nota.
+    if len(ch_prot) != 44 or somente_digitos(ch_prot) != ch_prot:
         raise ValueError("nfeProc com chNFe inválido no protocolo de autorização")
     if ch_prot != chave_nfe:
         # Chave embute CNPJ do emitente; motivo pode ir a log/evento — não expor.
         raise ValueError("protocolo de autorização refere outra NF-e")
-
-
-def _somente_digitos(v: str) -> str:
-    """Extrai apenas dígitos ASCII 0-9 (não usa str.isdigit — evita Unicode)."""
-    return "".join(c for c in v if c in _ASCII_DIGITS)
 
 
 def _cnpj_valido(cnpj: str) -> bool:
@@ -188,7 +182,7 @@ def _dv_chave_nfe(base43: str) -> int:
 
 def _chave_nfe_dv_valida(chave: str) -> bool:
     """Mesma regra de chaveNfeDvValido em backend/src/utils/comum.util.js."""
-    if len(chave) != 44 or _somente_digitos(chave) != chave:
+    if len(chave) != 44 or somente_digitos(chave) != chave:
         return False
     return int(chave[43]) == _dv_chave_nfe(chave[:43])
 
@@ -207,7 +201,7 @@ def _validar_consistencia_chave(
     cuf_bruto = _text(inf, "nfe:ide/nfe:cUF")
     if cuf_bruto is None or not str(cuf_bruto).strip():
         raise ValueError("campo obrigatório ausente: ide/cUF")
-    cuf = _somente_digitos(cuf_bruto)
+    cuf = somente_digitos(cuf_bruto)
     if len(cuf) != 2:
         raise ValueError("ide/cUF inválido (esperado 2 dígitos)")
     if chave[0:2] != cuf:
@@ -228,8 +222,8 @@ def _documento_destinatario(inf: ET.Element) -> str:
     """
     cnpj_bruto = _text(inf, "nfe:dest/nfe:CNPJ")
     cpf_bruto = _text(inf, "nfe:dest/nfe:CPF")
-    cnpj = _somente_digitos(cnpj_bruto) if cnpj_bruto else ""
-    cpf = _somente_digitos(cpf_bruto) if cpf_bruto else ""
+    cnpj = somente_digitos(cnpj_bruto) if cnpj_bruto else ""
+    cpf = somente_digitos(cpf_bruto) if cpf_bruto else ""
 
     if len(cnpj) == 14:
         if not _cnpj_valido(cnpj):
@@ -256,8 +250,8 @@ def _documento_emitente(inf: ET.Element) -> str:
     """
     cnpj_bruto = _text(inf, "nfe:emit/nfe:CNPJ")
     cpf_bruto = _text(inf, "nfe:emit/nfe:CPF")
-    cnpj = _somente_digitos(cnpj_bruto) if cnpj_bruto else ""
-    cpf = _somente_digitos(cpf_bruto) if cpf_bruto else ""
+    cnpj = somente_digitos(cnpj_bruto) if cnpj_bruto else ""
+    cpf = somente_digitos(cpf_bruto) if cpf_bruto else ""
 
     if len(cnpj) == 14:
         if not _cnpj_valido(cnpj):
@@ -305,7 +299,7 @@ def _tp_nf(inf: ET.Element) -> int:
 def _codigo_digitos(valor: str | None, campo: str, tamanho: int) -> str:
     if not valor or not str(valor).strip():
         raise ValueError(f"campo obrigatório ausente: {campo}")
-    so = _somente_digitos(valor)
+    so = somente_digitos(valor)
     if len(so) != tamanho:
         raise ValueError(f"{campo} inválido (esperado {tamanho} dígitos): {valor!r}")
     return so
@@ -352,7 +346,7 @@ def _parsear_nfe_root(root: ET.Element, caminho_xml: str) -> dict:
 
     id_attr = inf.get("Id") or ""
     chave = id_attr[3:] if id_attr.startswith("NFe") else id_attr
-    if len(chave) != 44 or _somente_digitos(chave) != chave:
+    if len(chave) != 44 or somente_digitos(chave) != chave:
         raise ValueError("chave de acesso inválida no atributo Id")
     if not _chave_nfe_dv_valida(chave):
         raise ValueError("chave de acesso com dígito verificador inválido")
@@ -404,7 +398,7 @@ def _parsear_evento_cancelamento_root(root: ET.Element) -> dict | None:
     if cstat not in _CSTAT_CANCELAMENTO_AUTORIZADO:
         raise ValueError(f"cancelamento sem homologação fiscal (cStat={cstat or 'ausente'})")
 
-    chave = _somente_digitos(_text(inf_evento, "nfe:chNFe") or "")
+    chave = somente_digitos(_text(inf_evento, "nfe:chNFe") or "")
     if len(chave) != 44:
         raise ValueError("chNFe inválida no evento de cancelamento")
     if not _chave_nfe_dv_valida(chave):
@@ -437,9 +431,9 @@ def identificar_tipo_operacao(
 
     Não usa ide/tpNF — entrada/saída é do ponto de vista do cliente Efficience.
     """
-    emit = _somente_digitos(cnpj_emitente)
-    dest = _somente_digitos(cnpj_destinatario)
-    cli = _somente_digitos(cnpj_cliente)
+    emit = somente_digitos(cnpj_emitente)
+    dest = somente_digitos(cnpj_destinatario)
+    cli = somente_digitos(cnpj_cliente)
 
     if not cli:
         raise ValueError("cnpj_cliente vazio")
@@ -459,8 +453,8 @@ def resolver_empresas_nfe(cnpj_emitente: str, cnpj_destinatario: str) -> list[di
     Se emitente == destinatário, só entrada (mesma regra de identificar_tipo_operacao).
     Cada item traz cliente_id (UUID) e nome vindos do lookup.
     """
-    emit = _somente_digitos(cnpj_emitente)
-    dest = _somente_digitos(cnpj_destinatario)
+    emit = somente_digitos(cnpj_emitente)
+    dest = somente_digitos(cnpj_destinatario)
 
     empresas: list[dict] = []
 
@@ -509,11 +503,6 @@ def _empresas_no_escopo_licenca(empresas: list[dict]) -> list[dict]:
     if not licenca_id:
         return []
     return [e for e in empresas if (e.get("cliente_id") or "").strip() == licenca_id]
-
-
-def resolver_empresa_nfe(cnpj_emitente: str, cnpj_destinatario: str) -> dict:
-    """Compat: primeira empresa resolvida (destinatário tem prioridade)."""
-    return resolver_empresas_nfe(cnpj_emitente, cnpj_destinatario)[0]
 
 
 def _listar_xmls(pasta: Path) -> list[Path]:

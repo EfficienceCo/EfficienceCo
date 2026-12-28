@@ -1,6 +1,7 @@
 import express from "express";
-import multer from "multer";
+import { receberArquivo } from "../middlewares/upload.middleware.js";
 import { exigirPerfil } from "../middlewares/permissao.middleware.js";
+import { validarUuidParams } from "../middlewares/uuid.middleware.js";
 import {
   listarObrigacoes,
   criarObrigacao,
@@ -12,36 +13,26 @@ import {
 } from "../controllers/obrigacoes.controller.js";
 
 const router = express.Router();
+const validarId = validarUuidParams("id");
 
 const todos = exigirPerfil("admin_efficience", "admin_cliente", "funcionario");
 const admins = exigirPerfil("admin_efficience", "admin_cliente");
 
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    if (Object.hasOwn(MIME_EXTENSOES, file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error("Tipo de arquivo não permitido. Use PDF, JPEG, PNG ou WEBP."));
-    }
-  },
+const uploadComprovante = receberArquivo({
+  campo: "comprovante",
+  limiteBytes: 10 * 1024 * 1024,
+  aceitar: (file) => Object.hasOwn(MIME_EXTENSOES, file.mimetype),
+  mensagemTipo: "Tipo de arquivo não permitido. Use PDF, JPEG, PNG ou WEBP.",
+  mensagemTamanho: "O comprovante excede o tamanho máximo permitido (10 MB).",
 });
-
-function uploadComprovante(req, res, next) {
-  upload.single("comprovante")(req, res, (err) => {
-    if (err) return res.status(400).json({ erro: err.message });
-    next();
-  });
-}
 
 // /proximas deve vir antes de /:id para não ser capturado como parâmetro
 router.get("/proximas", todos, proximasObrigacoes);
 router.get("/", todos, listarObrigacoes);
 router.post("/", admins, criarObrigacao);
-router.patch("/:id/concluir", admins, uploadComprovante, concluirObrigacao);
-router.patch("/:id", admins, atualizarObrigacao);
-router.delete("/:id", admins, deletarObrigacao);
+router.patch("/:id/concluir", admins, validarId, uploadComprovante, concluirObrigacao);
+router.patch("/:id", admins, validarId, atualizarObrigacao);
+router.delete("/:id", admins, validarId, deletarObrigacao);
 
 console.log("[obrigacoes.routes] Rotas de obrigações registradas");
 

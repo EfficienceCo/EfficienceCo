@@ -48,6 +48,7 @@ supabase.from = function (tabela) {
     insert() { return builder; },
     update() { return builder; },
     eq() { return builder; },
+    is() { return builder; },
     order() { return builder; },
     maybeSingle() {
       return Promise.resolve(consumir("maybeSingle", { data: null, error: null }));

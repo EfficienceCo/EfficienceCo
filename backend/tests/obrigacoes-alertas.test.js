@@ -12,7 +12,7 @@ const OBG_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 const OBG_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
 
 /** Data fixa: 2026-09-07 (segunda) — evita flakiness de fuso/relógio. */
-const HOJE = new Date(2026, 8, 7);
+const HOJE = new Date("2026-09-07T12:00:00Z");
 
 function dataEmDias(hoje, n) {
   const d = new Date(Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()));
@@ -57,6 +57,10 @@ function criarMockSupabase() {
         update(dados) {
           updates.push({ tabela, dados });
           chamadas.push({ tabela, metodo: "update", dados });
+          return builder;
+        },
+        delete() {
+          chamadas.push({ tabela, metodo: "delete" });
           return builder;
         },
         eq(campo, valor) {
@@ -315,6 +319,31 @@ describe("#529 — varrearAlertasObrigacoes", () => {
     const updatesObg = supabase.updates.filter((u) => u.tabela === "obrigacoes");
     assert.ok(updatesObg.some((u) => u.dados.ultimo_marco_alertado === 7));
     assert.ok(updatesObg.some((u) => u.dados.ultimo_marco_alertado === null));
+  });
+
+  it("falha na notificação → desfaz a reserva e o evento, para a próxima varredura tentar de novo", async () => {
+    const obrigacao = obrigacaoAberta({ dias: 7, ultimoMarco: 30 });
+    supabase.queue("obrigacoes", "await", { data: [obrigacao], error: null });
+    supabase.queue("obrigacoes", "await", { data: [{ id: obrigacao.id }], error: null });
+    supabase.queue("eventos", "await", { data: [{ id: "evt-1" }], error: null });
+
+    const resultado = await varrearAlertasObrigacoes({
+      supabase,
+      hoje: HOJE,
+      criarNotificacao: async () => ({ message: "notificação fora do ar" }),
+    });
+
+    assert.deepEqual(resultado, { alertados: 0, erros: 1 });
+    const reservas = supabase.updates.filter((u) => u.tabela === "obrigacoes");
+    assert.deepEqual(reservas.map((u) => u.dados.ultimo_marco_alertado), [7, 30]);
+    assert.ok(supabase.chamadas.some((c) => c.tabela === "eventos" && c.metodo === "delete"));
+    assert.ok(supabase.chamadas.some((c) => c.tabela === "eventos" && c.metodo === "in" && c.valores[0] === "evt-1"));
+  });
+
+  it("às 22h30 de Brasília, com o servidor já no dia seguinte, o dia que conta é o do Brasil", () => {
+    const noite = new Date("2026-12-29T01:30:00Z"); // 28/12 22h30 em Brasília
+    assert.equal(calcularDiasRestantes("2026-12-31", noite), 3);
+    assert.equal(calcularDiasRestantes("2026-12-28", noite), 0);
   });
 
   it("erro ao listar → { alertados: 0, erros: 1 } sem quebrar o job", async () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import AutomacaoCard from '../../../components/dashboard/AutomacaoCard';
+import AreaPage from '../../../components/dashboard/AreaPage';
 import {
   CalendarioIcon,
   CifraoIcon,
@@ -81,19 +81,10 @@ const AUTOMACOES = [
 
 export default function DpAreaPage() {
   return (
-    <main className="space-y-6 p-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-zinc-900">DP</h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          Automações de departamento pessoal e folha de pagamento.
-        </p>
-      </header>
-
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {AUTOMACOES.map((automacao) => (
-          <AutomacaoCard key={automacao.nome} {...automacao} />
-        ))}
-      </section>
-    </main>
+    <AreaPage
+      titulo="DP"
+      descricao="Automações de departamento pessoal e folha de pagamento."
+      automacoes={AUTOMACOES}
+    />
   );
 }

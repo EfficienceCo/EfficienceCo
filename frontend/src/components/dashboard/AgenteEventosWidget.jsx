@@ -3,93 +3,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { listarEventos } from '../../services/eventos.service';
 import WidgetCard from './WidgetCard';
+import { obterMensagemErro } from '../../lib/erros';
+import { formatarDataHora } from '../../lib/formatadores';
+import { IconeFalha, IconeSucesso } from '../icons/ResultadoIcons';
+import { normalizarLista } from '../../lib/respostas';
 
 const LIMITE_EVENTOS = 5;
-
-function obterMensagemErro(error) {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    'Não foi possível carregar os eventos do agente.'
-  );
-}
-
-function normalizarEventos(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
-
-  if (Array.isArray(payload?.items)) {
-    return payload.items;
-  }
-
-  if (Array.isArray(payload?.eventos)) {
-    return payload.eventos;
-  }
-
-  return [];
-}
-
-function formatarDataHora(data) {
-  if (!data) {
-    return '-';
-  }
-
-  const valor = new Date(data);
-
-  if (Number.isNaN(valor.getTime())) {
-    return '-';
-  }
-
-  return new Intl.DateTimeFormat('pt-BR', {
-    dateStyle: 'short',
-    timeStyle: 'medium',
-  }).format(valor);
-}
-
-function IconeSucesso() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="none"
-      className="h-4 w-4"
-    >
-      <circle cx="10" cy="10" r="8.25" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M6.75 10.25 9 12.5l4.5-4.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function IconeFalha() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="none"
-      className="h-4 w-4"
-    >
-      <circle cx="10" cy="10" r="8.25" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="m7 7 6 6M13 7l-6 6"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
 function eventoSucesso(evento) {
   return Boolean(evento?.sucesso);
@@ -110,9 +29,9 @@ export default function AgenteEventosWidget() {
 
     try {
       const data = await listarEventos({ limit: LIMITE_EVENTOS });
-      setEventos(normalizarEventos(data));
+      setEventos(normalizarLista(data, 'eventos'));
     } catch (error) {
-      setErro(obterMensagemErro(error));
+      setErro(obterMensagemErro(error, 'Não foi possível carregar os eventos do agente.'));
     } finally {
       setIsLoading(false);
     }
@@ -186,7 +105,7 @@ export default function AgenteEventosWidget() {
                     {sucesso ? 'Sucesso' : 'Falha'}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-zinc-600">{formatarDataHora(evento?.criado_em)}</p>
+                <p className="mt-1 text-xs text-zinc-600">{formatarDataHora(evento?.criado_em, { segundos: true })}</p>
               </li>
             );
           })}

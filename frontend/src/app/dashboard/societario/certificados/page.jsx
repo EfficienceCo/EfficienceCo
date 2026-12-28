@@ -11,51 +11,19 @@ import {
   listarCertificados,
 } from '../../../../services/certificados.service';
 import { EscudoIcon } from '../../../../components/icons/AutomacaoIcons';
+import { ErroDeTela, obterMensagemErro } from '../../../../lib/erros';
+import { normalizarLista, obterIdCliente, obterNomeCliente } from '../../../../lib/respostas';
+import { formatarData } from '../../../../lib/formatadores';
+import Spinner from '../../../../components/ui/Spinner';
 
 const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
 const PERFIS_GERENCIAM = new Set(['admin_efficience', 'admin_cliente']);
-
-// ---------------------------------------------------------------------------
-// Helpers (mesmo vocabulário de fiscal/apuracao/esocial page.jsx)
-// ---------------------------------------------------------------------------
-
-function obterMensagemErro(error, fallback = 'Não foi possível processar a solicitação.') {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
-}
-
-function normalizarClientes(payload) {
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload?.data)) return payload.data;
-  if (Array.isArray(payload?.items)) return payload.items;
-  if (Array.isArray(payload?.clientes)) return payload.clientes;
-  return [];
-}
-
-function normalizarLista(payload) {
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload?.data)) return payload.data;
-  if (Array.isArray(payload?.certificados)) return payload.certificados;
-  return [];
-}
 
 function normalizarItens(checklist) {
   if (Array.isArray(checklist)) return checklist;
   if (Array.isArray(checklist?.itens)) return checklist.itens;
   if (Array.isArray(checklist?.items)) return checklist.items;
   return [];
-}
-
-function obterIdCliente(cliente) {
-  return cliente?.id || cliente?.cliente_id || cliente?.clienteId || '';
-}
-
-function obterNomeCliente(cliente) {
-  return cliente?.nome || cliente?.razao_social || cliente?.email || obterIdCliente(cliente);
 }
 
 // Compare dias civis, como o backend: a hora do acesso não altera a contagem.
@@ -76,13 +44,6 @@ function calcularFaixa(dias) {
   if (dias < 30) return 'vermelho';
   if (dias <= 60) return 'ambar';
   return 'verde';
-}
-
-function formatarData(iso) {
-  const partes = String(iso || '').slice(0, 10).split('-');
-  if (partes.length !== 3 || !partes[0]) return iso ? String(iso) : '—';
-  const [ano, mes, dia] = partes;
-  return `${dia}/${mes}/${ano}`;
 }
 
 // Checklist materializado localmente quando o back-end (CD-2) ainda não está no
@@ -142,19 +103,6 @@ const FAIXA_META = {
     rotulo: 'Sem validade',
   },
 };
-
-// ---------------------------------------------------------------------------
-// Sub-componentes
-// ---------------------------------------------------------------------------
-
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
-    />
-  );
-}
 
 // Anel de contagem regressiva (círculo tipo "bateria"). O arco se esvazia
 // conforme a validade se aproxima, sobre um horizonte de referência de 1 ano.
@@ -448,7 +396,7 @@ function ConclusaoRenovacao({ onConcluir }) {
         disabled={!validadeNova || salvando}
         className="inline-flex items-center gap-2 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
       >
-        {salvando ? <Spinner /> : null}
+        {salvando ? <Spinner cor="claro" /> : null}
         Concluir renovação
       </button>
     </form>
@@ -501,7 +449,7 @@ function CertificadoCard({
           </div>
           <p className="text-xs text-zinc-500">
             Validade:{' '}
-            <span className="font-medium text-zinc-700">{formatarData(certificado.validade)}</span>
+            <span className="font-medium text-zinc-700">{formatarData(certificado.validade, '—')}</span>
           </p>
           {certificado.serial ? (
             <p className="truncate text-[11px] text-zinc-400" title={certificado.serial}>
@@ -535,7 +483,7 @@ function CertificadoCard({
           disabled={iniciando}
           className="inline-flex items-center justify-center gap-2 self-start rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {iniciando ? <Spinner /> : null}
+          {iniciando ? <Spinner cor="claro" /> : null}
           Iniciar Renovação
         </button>
       ) : null}
@@ -686,7 +634,7 @@ function ModalCadastro({ aberto, salvando, erro, onFechar, onSalvar }) {
               disabled={!podeSalvar}
               className="inline-flex items-center gap-2 rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {salvando ? <Spinner /> : null}
+              {salvando ? <Spinner cor="claro" /> : null}
               Cadastrar
             </button>
           </footer>
@@ -741,7 +689,7 @@ export default function CertificadosPage() {
     setErroClientes('');
     try {
       const data = await listarClientes();
-      setClientes(normalizarClientes(data));
+      setClientes(normalizarLista(data, 'clientes'));
     } catch (error) {
       setErroClientes(obterMensagemErro(error, 'Não foi possível carregar os clientes.'));
     } finally {
@@ -770,7 +718,7 @@ export default function CertificadosPage() {
     try {
       const data = await listarCertificados({ clienteId: clienteIdEfetivo });
       if (consulta !== consultaRef.current || clienteIdEfetivo !== clienteAtualRef.current) return;
-      setCertificados(normalizarLista(data));
+      setCertificados(normalizarLista(data, 'certificados'));
     } catch (error) {
       if (consulta !== consultaRef.current || clienteIdEfetivo !== clienteAtualRef.current) return;
       setCertificados([]);
@@ -1023,10 +971,10 @@ export default function CertificadosPage() {
   // agendamento (esse exige `data` junto ao concluir) — `confirmar_dados` sempre
   // existe e já está concluído aqui.
   async function handleConcluirRenovacao(certificado, dados) {
-    if (certificadoOcupado(certificado.id)) throw new Error('Aguarde a gravação do checklist.');
+    if (certificadoOcupado(certificado.id)) throw new ErroDeTela('Aguarde a gravação do checklist.');
     const itens = normalizarItens(certificado.renovacao_checklist);
     const alvo = itens.find((it) => it.id !== ID_ITEM_AGENDAMENTO) || itens[itens.length - 1];
-    if (!alvo) throw new Error('Checklist de renovação vazio.');
+    if (!alvo) throw new ErroDeTela('Checklist de renovação vazio.');
 
     const chave = `${certificado.id}::__conclusao`;
     marcarPendente(chave);
@@ -1039,7 +987,7 @@ export default function CertificadosPage() {
       });
       if (!atualizado?.novo_certificado) {
         if (atualizado?.renovacao_checklist) reconciliarChecklistServidor(certificado.id, atualizado.renovacao_checklist);
-        throw new Error('A renovação não pôde ser finalizada. Confira o checklist e a nova validade.');
+        throw new ErroDeTela('A renovação não pôde ser finalizada. Confira o checklist e a nova validade.');
       }
       limparAviso(certificado.id);
       await carregarCertificados();

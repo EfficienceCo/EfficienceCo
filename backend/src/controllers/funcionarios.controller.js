@@ -1,27 +1,15 @@
 import supabase from "../config/database.js";
-import { PERFIS } from "../config/perfis.js";
-import { resolverClienteId } from "../middlewares/permissao.middleware.js";
+import {
+  aplicarIsolamentoCliente,
+  pertenceAoCliente,
+  resolverClienteId,
+} from "../middlewares/permissao.middleware.js";
+import { MOTIVO_DESLIGAMENTO, registrarDesligamento } from "../services/desligamento.service.js";
 import { camposFaltando, cpfValido, normalizarCpf } from "../utils/comum.util.js";
 import { dataIsoValida } from "../utils/data.util.js";
 
 const CAMPOS_OBRIGATORIOS_POST = ["cpf", "nome", "data_admissao", "categoria", "salario"];
 const CAMPOS_EDITAVEIS_PATCH = ["nome", "endereco", "cargo", "cbo", "salario"];
-
-function ehAdminEfficience(req) {
-  return req.usuario?.perfil === PERFIS.ADMIN_EFFICIENCE;
-}
-
-function funcionarioPertenceAoCliente(req, funcionario) {
-  return ehAdminEfficience(req) || funcionario.cliente_id === resolverClienteId(req);
-}
-
-function aplicarIsolamentoCliente(query, req) {
-  if (ehAdminEfficience(req)) {
-    return query;
-  }
-
-  return query.eq("cliente_id", resolverClienteId(req));
-}
 
 function enderecoValido(endereco) {
   return endereco === null || Object.prototype.toString.call(endereco) === "[object Object]";
@@ -155,7 +143,7 @@ export async function obterFuncionario(req, res) {
   }
 
   // Isolamento multi-tenant: 404 nunca 403
-  if (!funcionario || !funcionarioPertenceAoCliente(req, funcionario)) {
+  if (!pertenceAoCliente(req, funcionario)) {
     return res.status(404).json({ erro: "Funcionário não encontrado" });
   }
 
@@ -247,7 +235,7 @@ export async function editarFuncionario(req, res) {
   }
 
   // Isolamento multi-tenant: 404 nunca 403
-  if (!funcionario || !funcionarioPertenceAoCliente(req, funcionario)) {
+  if (!pertenceAoCliente(req, funcionario)) {
     return res.status(404).json({ erro: "Funcionário não encontrado" });
   }
 
@@ -305,7 +293,7 @@ export async function desligarFuncionario(req, res) {
   }
 
   // Isolamento multi-tenant: 404 nunca 403
-  if (!funcionario || !funcionarioPertenceAoCliente(req, funcionario)) {
+  if (!pertenceAoCliente(req, funcionario)) {
     return res.status(404).json({ erro: "Funcionário não encontrado" });
   }
 
@@ -313,25 +301,21 @@ export async function desligarFuncionario(req, res) {
     return res.status(409).json({ erro: "Funcionário já foi desligado" });
   }
 
-  const { data, error } = await supabase
-    .from("funcionarios")
-    .update({
-      data_desligamento,
-      atualizado_em: new Date().toISOString(),
-    })
-    .eq("id", id)
-    .eq("cliente_id", funcionario.cliente_id)
-    .select()
-    .maybeSingle();
+  const { funcionario: desligado, motivo } = await registrarDesligamento({
+    clienteId: funcionario.cliente_id,
+    funcionarioId: id,
+    data: data_desligamento,
+  });
 
-  if (error) {
-    console.error("[funcionarios.controller] Erro ao desligar funcionário:", error.message);
+  if (motivo === MOTIVO_DESLIGAMENTO.JA_DESLIGADO) {
+    return res.status(409).json({ erro: "Funcionário já foi desligado" });
+  }
+  if (motivo === MOTIVO_DESLIGAMENTO.NAO_ENCONTRADO) {
+    return res.status(404).json({ erro: "Funcionário não encontrado" });
+  }
+  if (motivo) {
     return res.status(500).json({ erro: "Erro ao desligar funcionário" });
   }
 
-  if (!data) {
-    return res.status(404).json({ erro: "Funcionário não encontrado" });
-  }
-
-  return res.status(200).json(data);
+  return res.status(200).json(desligado);
 }

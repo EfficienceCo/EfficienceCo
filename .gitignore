@@ -19,6 +19,7 @@ frontend/.env.local
 frontend/.env.test
 frontend/test-results/
 frontend/playwright-report/
+frontend/dev-*.log
 efficience-vault/
 .test-runtime/
 .venv/

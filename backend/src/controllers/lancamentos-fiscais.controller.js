@@ -1,7 +1,7 @@
 import supabase from "../config/database.js";
-import { validarTokenLicenca } from "../services/licenca.service.js";
-import { PERFIS } from "../config/perfis.js";
-import { aplicarFiltroPeriodo, dataLocalISO, erroPeriodoConsulta } from "../utils/periodo.util.js";
+import { licencaDoAgente } from "../middlewares/licenca-agente.middleware.js";
+import { resolverClienteId } from "../middlewares/permissao.middleware.js";
+import { aplicarFiltroPeriodo, erroPeriodoConsulta, hojeNoBrasil } from "../utils/periodo.util.js";
 import { ehUuid } from "../utils/uuid.util.js";
 import {
   apresentarLancamentoFiscal,
@@ -32,17 +32,6 @@ function cnpjEsperadoParaTipo(tipo, cnpj_emitente, cnpj_destinatario) {
   return "";
 }
 
-// GET /lancamentos-fiscais e /lancamentos-fiscais/resumo aceitam tanto clienteId
-// (camelCase, usado pelo fiscal.service.js do frontend) quanto cliente_id
-// (snake_case, convenção do resto da API — obrigacoes/folha/permissao.middleware)
-// pra não quebrar silenciosamente um caller que seguir o padrão predominante.
-function resolverClienteIdQuery(req) {
-  if (req.usuario?.perfil === PERFIS.ADMIN_EFFICIENCE) {
-    return req.query.clienteId || req.query.cliente_id;
-  }
-  return req.usuario?.cliente_id;
-}
-
 // 400 antes do Postgres: id não-UUID vira 22P02 (500 genérico) e período
 // inválido era ignorado, devolvendo o ano ou o histórico inteiro.
 function erroConsultaLancamentos(clienteId, mes, ano) {
@@ -57,12 +46,8 @@ function erroConsultaLancamentos(clienteId, mes, ano) {
 // Authz: cliente_id do payload DEVE ser o da licença. Checagem CNPJ↔tipo é
 // integridade do lançamento (não substitui isolamento multi-tenant).
 export async function criarLancamentoFiscal(req, res) {
-  const token = req.headers["x-licenca-token"];
-  const licenca = await validarTokenLicenca(token);
-
-  if (!licenca) {
-    return res.status(401).json({ erro: "Token de licença inválido ou expirado" });
-  }
+  const licenca = await licencaDoAgente(req, res);
+  if (!licenca) return;
 
   const faltando = camposFaltando(req.body, CAMPOS_OBRIGATORIOS);
   if (faltando.length > 0) {
@@ -72,7 +57,7 @@ export async function criarLancamentoFiscal(req, res) {
   // A API é a fronteira de confiança: o agente valida antes, mas um payload
   // inválido não pode virar 500 genérico nem linha no ledger (#568).
   // Data futura continua recusada aqui (BUG-APUR-08) — contaminaria RBT12.
-  const validacao = validarLancamentoFiscal(req.body, dataLocalISO());
+  const validacao = validarLancamentoFiscal(req.body, hojeNoBrasil());
   if (!validacao.valido) {
     return res.status(422).json({
       erro: "Dados do lançamento fiscal inválidos",
@@ -222,12 +207,8 @@ export async function criarLancamentoFiscal(req, res) {
 // procEventoNFe de cancelamento homologado. O registro é preservado para
 // auditoria, mas deixa de produzir efeito nos resumos e apurações.
 export async function cancelarLancamentoFiscal(req, res) {
-  const token = req.headers["x-licenca-token"];
-  const licenca = await validarTokenLicenca(token);
-
-  if (!licenca) {
-    return res.status(401).json({ erro: "Token de licença inválido ou expirado" });
-  }
+  const licenca = await licencaDoAgente(req, res);
+  if (!licenca) return;
 
   const { chave_nfe, motivo, protocolo, data_evento } = req.body || {};
   if (!CHAVE_NFE_REGEX.test(String(chave_nfe || ""))) {
@@ -268,7 +249,7 @@ export async function cancelarLancamentoFiscal(req, res) {
 }
 
 export async function listarLancamentosFiscais(req, res) {
-  const clienteId = resolverClienteIdQuery(req);
+  const clienteId = resolverClienteId(req);
 
   if (!clienteId) {
     return res.status(400).json({ erro: "clienteId é obrigatório" });
@@ -299,7 +280,7 @@ export async function listarLancamentosFiscais(req, res) {
 }
 
 export async function resumoLancamentosFiscais(req, res) {
-  const clienteId = resolverClienteIdQuery(req);
+  const clienteId = resolverClienteId(req);
 
   if (!clienteId) {
     return res.status(400).json({ erro: "clienteId é obrigatório" });

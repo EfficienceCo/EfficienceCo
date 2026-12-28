@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { metaCatalogoNcm, ncmExiste } from "../src/utils/ncm.util.js";
+import { readFileSync } from "node:fs";
+import { ncmExiste } from "../src/utils/ncm.util.js";
 
 describe("ncm.util", () => {
   it("reconhece NCM vigente da snapshot Siscomex (19059090 da v10)", () => {
@@ -18,9 +19,11 @@ describe("ncm.util", () => {
     assert.equal(ncmExiste(null), false);
   });
 
-  it("carrega o catálogo uma vez, com milhares de códigos de 8 dígitos", () => {
-    const meta = metaCatalogoNcm();
-    assert.ok(meta.quantidade > 10000);
+  it("o catálogo versionado traz a fonte, a data e milhares de códigos", () => {
+    const meta = JSON.parse(
+      readFileSync(new URL("../src/data/ncm-tipi.json", import.meta.url), "utf8"),
+    );
+    assert.ok(new Set(meta.codigos).size > 10000);
     assert.match(String(meta.fonte), /Siscomex/i);
     assert.match(String(meta.snapshot), /^\d{4}-\d{2}-\d{2}$/);
   });

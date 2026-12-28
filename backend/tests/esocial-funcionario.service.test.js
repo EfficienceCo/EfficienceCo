@@ -49,6 +49,10 @@ supabase.from = function (tabela) {
       chamadas.push({ tabela, metodo: "eq", campo, valor });
       return builder;
     },
+    is(campo, valor) {
+      chamadas.push({ tabela, metodo: "is", campo, valor });
+      return builder;
+    },
     maybeSingle() {
       return Promise.resolve(consumir("maybeSingle", { data: null, error: null }));
     },
@@ -250,7 +254,7 @@ describe("desligarFuncionarioDeS2299", () => {
 
     assert.equal(erro, null);
     assert.equal(funcionario.id, FUNC_ID);
-    assert.deepEqual(updates[0].dados, { data_desligamento: "2026-09-15" });
+    assert.equal(updates[0].dados.data_desligamento, "2026-09-15");
     assert.ok(chamadas.some((c) => c.campo === "id" && c.valor === FUNC_ID));
     assert.ok(chamadas.some((c) => c.campo === "cliente_id" && c.valor === CLIENTE_ID));
   });
@@ -280,20 +284,53 @@ describe("desligarFuncionarioDeS2299", () => {
     assert.equal(updates[0].dados.data_desligamento, "2026-02-20");
   });
 
-  it("usa a data de hoje quando nenhuma data de desligamento veio no formulário", async () => {
-    const hoje = new Date().toISOString().slice(0, 10);
+  it("sem data válida no formulário não grava nada e avisa", async () => {
+    for (const dadosFormulario of [{}, { dataDesligamento: "31/02/2026x" }]) {
+      const { funcionario, erro } = await desligarFuncionarioDeS2299({
+        clienteId: CLIENTE_ID,
+        funcionarioId: FUNC_ID,
+        dadosFormulario,
+      });
+
+      assert.equal(funcionario, null);
+      assert.match(erro, /sem data de desligamento válida/);
+    }
+    assert.equal(updates.length, 0);
+  });
+
+  it("quem já foi desligado mantém a data que tinha", async () => {
+    queue("funcionarios", "maybeSingle", { data: null, error: null }); // UPDATE não pegou linha
     queue("funcionarios", "maybeSingle", {
-      data: { id: FUNC_ID, data_desligamento: hoje },
+      data: { id: FUNC_ID, data_desligamento: "2026-08-10" },
       error: null,
     });
 
-    await desligarFuncionarioDeS2299({
+    const { funcionario, erro } = await desligarFuncionarioDeS2299({
       clienteId: CLIENTE_ID,
       funcionarioId: FUNC_ID,
-      dadosFormulario: {},
+      dadosFormulario: { dataDesligamento: "2026-09-01" },
     });
 
-    assert.equal(updates[0].dados.data_desligamento, hoje);
+    assert.equal(funcionario, null);
+    assert.match(erro, /já desligado em 10\/08\/2026/);
+    assert.ok(chamadas.some((c) => c.metodo === "is" && c.campo === "data_desligamento" && c.valor === null));
+  });
+
+  it("mesma data já gravada não vira aviso", async () => {
+    queue("funcionarios", "maybeSingle", { data: null, error: null });
+    queue("funcionarios", "maybeSingle", {
+      data: { id: FUNC_ID, data_desligamento: "2026-09-01" },
+      error: null,
+    });
+
+    const { funcionario, erro } = await desligarFuncionarioDeS2299({
+      clienteId: CLIENTE_ID,
+      funcionarioId: FUNC_ID,
+      dadosFormulario: { dataDesligamento: "2026-09-01" },
+    });
+
+    assert.equal(erro, null);
+    assert.equal(funcionario.id, FUNC_ID);
   });
 
   it("recusa S-2299 sem funcionarioId", async () => {

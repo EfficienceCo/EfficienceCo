@@ -8,15 +8,8 @@ import {
   useNotificacoes,
 } from '../../../context/NotificacoesContext';
 import { useAuth } from '../../../context/AuthContext';
-
-function obterMensagemErro(error) {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    'Não foi possível atualizar a notificação.'
-  );
-}
+import { obterMensagemErro } from '../../../lib/erros';
+import { formatarDataHora } from '../../../lib/formatadores';
 
 function obterTitulo(notificacao, index) {
   return (
@@ -42,22 +35,6 @@ function obterDescricao(notificacao) {
   }
 
   return '';
-}
-
-function formatarDataHora(data) {
-  if (!data) {
-    return '-';
-  }
-
-  const valor = new Date(data);
-  if (Number.isNaN(valor.getTime())) {
-    return '-';
-  }
-
-  return new Intl.DateTimeFormat('pt-BR', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(valor);
 }
 
 function obterTimestamp(notificacao) {
@@ -165,7 +142,7 @@ export default function ComunicacaoPage() {
       try {
         await marcarComoLida(id);
       } catch (error) {
-        setErroAcao(obterMensagemErro(error));
+        setErroAcao(obterMensagemErro(error, 'Não foi possível atualizar a notificação.'));
       } finally {
         setIdAtualizando(null);
       }
@@ -179,7 +156,7 @@ export default function ComunicacaoPage() {
     try {
       await marcarTodasComoLidas();
     } catch (error) {
-      setErroAcao(obterMensagemErro(error));
+      setErroAcao(obterMensagemErro(error, 'Não foi possível atualizar a notificação.'));
     }
   }, [marcarTodasComoLidas]);
 

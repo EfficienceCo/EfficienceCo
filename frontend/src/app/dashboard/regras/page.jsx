@@ -9,6 +9,8 @@ import {
   deletarRegra,
   listarRegras,
 } from '../../../services/regras.service';
+import { obterMensagemErro } from '../../../lib/erros';
+import Spinner from '../../../components/ui/Spinner';
 
 const PERFIS_AUTORIZADOS = new Set(['admin_cliente', 'admin_efficience']);
 const TIPO_FOLHA_PAGAMENTO = 'folha_pagamento';
@@ -166,15 +168,6 @@ const FORM_INICIAL = {
 
 // Caminho absoluto Windows (C:\x, C:/x ou UNC \srv\share). Alinhado ao BE (regras.controller.js).
 const CAMINHO_WINDOWS_ABSOLUTO = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/:*?"<>|]+[\\/][^\\/:*?"<>|]+)[^:*?"<>|]*$/;
-
-function obterMensagemErro(error, fallback = 'Não foi possível processar sua solicitação.') {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
-}
 
 function removerPontoExtensao(valor) {
   return String(valor || '')
@@ -460,15 +453,6 @@ function montarCondicaoFormulario(formData) {
   }
 
   return { condicao };
-}
-
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-700"
-    />
-  );
 }
 
 export default function Regras() {

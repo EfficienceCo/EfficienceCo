@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { listarProcessosEmAndamento } from '../../services/processos.service';
 import WidgetCard from './WidgetCard';
+import { obterMensagemErro } from '../../lib/erros';
+import { normalizarLista } from '../../lib/respostas';
 
 const LIMITE_VISUAL = 3;
 const ROTULOS_PROCESSO = {
@@ -12,35 +14,6 @@ const ROTULOS_PROCESSO = {
   atrasado: 'Atrasado',
   pendente: 'Pendente',
 };
-
-function obterMensagemErro(error) {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    'Não foi possível carregar os processos.'
-  );
-}
-
-function normalizarProcessos(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
-
-  if (Array.isArray(payload?.items)) {
-    return payload.items;
-  }
-
-  if (Array.isArray(payload?.processos)) {
-    return payload.processos;
-  }
-
-  return [];
-}
 
 function extrairPrazo(processo) {
   return (
@@ -146,9 +119,9 @@ export default function ProcessosWidget() {
     try {
       const data = await listarProcessosEmAndamento();
       setPayload(data);
-      setProcessos(normalizarProcessos(data));
+      setProcessos(normalizarLista(data, 'processos'));
     } catch (error) {
-      setErro(obterMensagemErro(error));
+      setErro(obterMensagemErro(error, 'Não foi possível carregar os processos.'));
     } finally {
       setIsLoading(false);
     }

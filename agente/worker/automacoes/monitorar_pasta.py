@@ -13,6 +13,7 @@ from automacoes.upload_folha import (
 )
 from core.identificar_tipo import identificar_tipo_no_nome
 from core.estrutura_pastas import PASTA_NAO_CLASSIFICADO
+from core.utils import criar_pastas_regras
 from datetime import datetime
 
 import threading
@@ -207,25 +208,6 @@ def _varredura_inicial(regras, pasta):
             _processar_arquivo(caminho, regras)
 
 
-def _criar_pastas_regras(regras):
-    pastas = set()
-    for regra in regras:
-        if regra.get("pasta_origem"):
-            pastas.add(regra["pasta_origem"])
-        if regra.get("pasta_destino"):
-            pastas.add(regra["pasta_destino"])
-
-    for pasta in pastas:
-        try:
-            if not os.path.exists(pasta):
-                os.makedirs(pasta)
-                print(f"[monitor] Pasta criada: {pasta}")
-        except PermissionError:
-            print(f"[monitor] Sem permissão para criar: {pasta}")
-        except Exception as e:
-            print(f"[monitor] Erro ao criar {pasta}: {e}")
-
-
 def _pastas_para_monitorar(regras, pastas):
     """Resolve o conjunto de pastas a observar (inclui fallback PASTA_PADRAO)."""
     resultado = set()
@@ -264,7 +246,7 @@ class MonitorController:
         with self._lock:
             with self._process_lock:
                 self.regras = regras
-            _criar_pastas_regras(regras)
+            criar_pastas_regras(regras, "monitor")
             novas_pastas = _pastas_para_monitorar(regras, extrair_pastas(regras))
 
             if novas_pastas != self.pastas or self.observer is None:

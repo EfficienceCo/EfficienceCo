@@ -9,6 +9,9 @@ import {
   deletarUsuario,
   listarUsuarios,
 } from '../../../services/usuarios.service';
+import { obterMensagemErro } from '../../../lib/erros';
+import { formatarDataHora } from '../../../lib/formatadores';
+import Spinner from '../../../components/ui/Spinner';
 
 const PERFIS_AUTORIZADOS = new Set(['admin_cliente', 'admin_efficience']);
 const PERFIS_CADASTRAVEIS = [
@@ -21,31 +24,6 @@ const FORM_INICIAL = {
   senha: '',
   perfil: PERFIS_CADASTRAVEIS[1].value,
 };
-
-function obterMensagemErro(error, fallback = 'Não foi possível processar sua solicitação.') {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
-}
-
-function formatarDataHora(data) {
-  if (!data) {
-    return '-';
-  }
-
-  const valor = new Date(data);
-  if (Number.isNaN(valor.getTime())) {
-    return '-';
-  }
-
-  return new Intl.DateTimeFormat('pt-BR', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(valor);
-}
 
 function formatarPerfil(perfil) {
   if (!perfil) {
@@ -76,15 +54,6 @@ function usuarioParaFormulario(usuario) {
     senha: '',
     perfil: usuario?.perfil || PERFIS_CADASTRAVEIS[1].value,
   };
-}
-
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-700"
-    />
-  );
 }
 
 export default function Usuarios() {

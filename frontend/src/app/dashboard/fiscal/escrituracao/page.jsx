@@ -6,6 +6,10 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '../../../../context/AuthContext';
 import { listarClientes } from '../../../../services/clientes.service';
 import { buscarResumoFiscal, listarLancamentos } from '../../../../services/fiscal.service';
+import { ehErroDeRede, obterMensagemErro } from '../../../../lib/erros';
+import { normalizarLista, obterIdCliente, obterNomeCliente } from '../../../../lib/respostas';
+import { formatarData, formatarValor } from '../../../../lib/formatadores';
+import Spinner from '../../../../components/ui/Spinner';
 
 const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
 
@@ -24,78 +28,6 @@ const MESES = [
   { value: 12, label: 'Dezembro' },
 ];
 
-// Sem error.response o axios não recebeu resposta nenhuma do backend (API fora
-// do ar, DNS falhou, timeout etc.) — nesse caso error.message vem cru e em
-// inglês ("Network Error"), então tratamos à parte com uma mensagem em pt-BR.
-function ehErroDeRede(error) {
-  if (!error || error.response) {
-    return false;
-  }
-
-  return Boolean(error.request) || error.code === 'ERR_NETWORK' || error.code === 'ECONNABORTED';
-}
-
-function obterMensagemErro(error, fallback = 'Não foi possível processar a solicitação.') {
-  if (ehErroDeRede(error)) {
-    return 'Não foi possível falar com o servidor. Verifique sua conexão e tente novamente.';
-  }
-
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
-}
-
-function normalizarLancamentos(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
-
-  if (Array.isArray(payload?.items)) {
-    return payload.items;
-  }
-
-  if (Array.isArray(payload?.lancamentos)) {
-    return payload.lancamentos;
-  }
-
-  return [];
-}
-
-function normalizarClientes(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
-
-  if (Array.isArray(payload?.items)) {
-    return payload.items;
-  }
-
-  if (Array.isArray(payload?.clientes)) {
-    return payload.clientes;
-  }
-
-  return [];
-}
-
-function obterIdCliente(cliente) {
-  return cliente?.id || cliente?.cliente_id || cliente?.clienteId || '';
-}
-
-function obterNomeCliente(cliente) {
-  return cliente?.nome || cliente?.razao_social || cliente?.email || obterIdCliente(cliente);
-}
-
 function obterAnosDisponiveis() {
   const anoAtual = new Date().getFullYear();
   // Guarda/fiscalização: 5 anos a contar de 1º de janeiro do ano seguinte à
@@ -106,39 +38,6 @@ function obterAnosDisponiveis() {
 function obterMesAnoAtual() {
   const hoje = new Date();
   return { mes: hoje.getMonth() + 1, ano: hoje.getFullYear() };
-}
-
-function formatarData(data) {
-  if (!data) {
-    return '-';
-  }
-
-  const dataTexto = String(data).slice(0, 10);
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dataTexto);
-
-  if (!match) {
-    return '-';
-  }
-
-  const valor = new Date(
-    Number.parseInt(match[1], 10),
-    Number.parseInt(match[2], 10) - 1,
-    Number.parseInt(match[3], 10),
-  );
-
-  return Number.isNaN(valor.getTime())
-    ? '-'
-    : new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(valor);
-}
-
-function formatarValor(valor) {
-  const numero = Number(valor);
-
-  if (!Number.isFinite(numero)) {
-    return '-';
-  }
-
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(numero);
 }
 
 function formatarDocumentoFiscal(valor) {
@@ -258,15 +157,6 @@ function StatusLancamentoBadge({ status }) {
     >
       {meta.label}
     </span>
-  );
-}
-
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-700"
-    />
   );
 }
 
@@ -401,7 +291,7 @@ export default function FiscalPage() {
 
     try {
       const data = await listarClientes();
-      setClientes(normalizarClientes(data));
+      setClientes(normalizarLista(data, 'clientes'));
     } catch (error) {
       setErroClientes(obterMensagemErro(error, 'Não foi possível carregar os clientes.'));
     } finally {
@@ -438,7 +328,7 @@ export default function FiscalPage() {
       }
 
       if (resultadoLancamentos.status === 'fulfilled') {
-        setLancamentos(normalizarLancamentos(resultadoLancamentos.value));
+        setLancamentos(normalizarLista(resultadoLancamentos.value, 'lancamentos'));
       } else {
         setErroLista(
           obterMensagemErro(

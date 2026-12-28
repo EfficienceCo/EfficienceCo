@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import { obterDataNotificacao, useNotificacoes } from '../../context/NotificacoesContext';
 import WidgetCard from './WidgetCard';
+import { formatarDataHora } from '../../lib/formatadores';
 
 const LIMITE_VISUAL = 4;
 
@@ -14,22 +15,6 @@ function obterTitulo(notificacao, index) {
     notificacao?.descricao ||
     `Notificação ${index + 1}`
   );
-}
-
-function formatarDataHora(data) {
-  if (!data) {
-    return '';
-  }
-
-  const valor = new Date(data);
-  if (Number.isNaN(valor.getTime())) {
-    return '';
-  }
-
-  return new Intl.DateTimeFormat('pt-BR', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(valor);
 }
 
 export default function NotificacoesWidget() {
@@ -78,7 +63,7 @@ export default function NotificacoesWidget() {
             <ul className="space-y-2">
               {listaResumida.map((notificacao, index) => {
                 const titulo = obterTitulo(notificacao, index);
-                const data = formatarDataHora(obterDataNotificacao(notificacao));
+                const data = formatarDataHora(obterDataNotificacao(notificacao), { vazio: '' });
 
                 return (
                   <li

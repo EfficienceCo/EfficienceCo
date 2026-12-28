@@ -3,6 +3,7 @@
 // Extração por regex em vez de lib externa: mais tolerante a essas variações
 // e evita depender de um parser XML estrito que rejeitaria o arquivo.
 
+import { VALOR_MAXIMO } from "./comum.util.js";
 import { mascararConta } from "./banco-conta.util.js";
 import { dataIsoValida } from "./data.util.js";
 import { DESCRICAO_MAXIMO } from "./texto-conciliacao.util.js";
@@ -34,10 +35,6 @@ function formatarInteiro(numero) {
   return new Intl.NumberFormat("pt-BR").format(numero);
 }
 
-// transacoes_extrato.valor é NUMERIC(15,2) (migration 67): 13 dígitos inteiros.
-// O mesmo teto de lancamentos-contabeis. Acima disso o INSERT estoura e o
-// upload virava 500 genérico.
-const VALOR_MAXIMO = 9999999999999.99;
 const VALOR_MAXIMO_TEXTO = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2 }).format(VALOR_MAXIMO);
 
 // OFX de bancos brasileiros normalmente declara CHARSET:1252 (Windows-1252) ou
@@ -270,11 +267,4 @@ export function periodosDoExtrato(transacoes) {
     empate: empatados > 1,
     meses,
   };
-}
-
-// Infere mes/ano do extrato pela combinação mês+ano mais frequente entre as
-// transações, tolerando algumas transações "vazadas" de outro mês perto da virada.
-export function inferirMesAno(transacoes) {
-  const { mes, ano } = periodosDoExtrato(transacoes);
-  return { mes, ano };
 }
