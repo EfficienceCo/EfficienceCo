@@ -11,6 +11,14 @@ import useModalAcessivel from '../../../../hooks/useModalAcessivel';
 import { finalDaConta, nomeDoBanco, rotuloBancoConta } from '../../../../utils/bancoConta';
 import { obterMensagemErro } from './mensagens-conciliacao';
 import { listarClientes } from '../../../../services/clientes.service';
+import { listarPlanoContas } from '../../../../services/contabil.service';
+import {
+  CamposContas,
+  erroDasContas,
+  LinkCompetenciaFechada,
+  ModalClassificar,
+  semConta,
+} from '../../../../components/dashboard/ContasLancamento';
 import {
   buscarExtratoAtual,
   criarLancamentoContabil,
@@ -49,6 +57,8 @@ const FORM_INICIAL = {
   tipo: TIPOS_LANCAMENTO[0].value,
   valor: '',
   categoria: '',
+  conta_debito_id: '',
+  conta_credito_id: '',
 };
 
 const STATUS_CONCILIACAO_META = {
@@ -303,7 +313,7 @@ function hrefSessao(sessaoId, clienteId) {
 
 // Abaixo de lg a lista vira cards, como na revisão (#565): a tabela rolava na
 // horizontal dentro do card, sem indicação, e escondia Valor e Excluir (FRONT-CONC-2).
-function LancamentoCard({ lancamento, onExcluir }) {
+function LancamentoCard({ lancamento, onExcluir, onClassificar }) {
   return (
     <article className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
       <div className="flex items-start justify-between gap-3">
@@ -326,7 +336,16 @@ function LancamentoCard({ lancamento, onExcluir }) {
           >
             {lancamento?.conciliado ? 'Conciliado' : 'Não conciliado'}
           </span>
+          {semConta(lancamento) ? <SeloSemConta /> : null}
         </div>
+
+        <button
+          type="button"
+          onClick={(event) => onClassificar(lancamento, event.currentTarget)}
+          className="rounded-md border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-100"
+        >
+          {semConta(lancamento) ? 'Classificar' : 'Reclassificar'}
+        </button>
 
         {!lancamento?.conciliado ? (
           <button
@@ -340,6 +359,10 @@ function LancamentoCard({ lancamento, onExcluir }) {
       </div>
     </article>
   );
+}
+
+function SeloSemConta() {
+  return <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">Sem conta</span>;
 }
 
 function SessaoCard({ sessao, clienteId }) {
@@ -446,6 +469,50 @@ export default function ConciliacaoPage() {
   const [isDeleteModalAberto, setIsDeleteModalAberto] = useState(false);
   const [erroDelete, setErroDelete] = useState('');
   const [isDeletingLancamento, setIsDeletingLancamento] = useState(false);
+
+  const [contas, setContas] = useState([]);
+  const [erroContas, setErroContas] = useState('');
+  // { lancamento, gatilho } enquanto o modal "Classificar" está aberto.
+  const [classificando, setClassificando] = useState(null);
+
+  useEffect(() => {
+    let atual = true;
+    setContas([]);
+    setErroContas('');
+    if (clienteIdEfetivo) {
+      listarPlanoContas(clienteIdEfetivo)
+        .then((dados) => {
+          if (atual) {
+            setContas(
+              normalizarLista(dados)
+                .filter((conta) => conta.analitica)
+                .sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true })),
+            );
+          }
+        })
+        .catch((error) => {
+          if (atual) setErroContas(obterMensagemErro(error, 'Não foi possível carregar o plano de contas.'));
+        });
+    }
+    return () => {
+      atual = false;
+    };
+  }, [clienteIdEfetivo]);
+
+  function abrirClassificar(lancamento, gatilho) {
+    setClassificando({ lancamento, gatilho });
+  }
+
+  function lancamentoClassificado(salvo) {
+    // Mesma razão do criar: uma carga em voo não pode sobrescrever a classificação.
+    const haviaCargaEmVoo = carregandoDadosRef.current;
+    requisicaoIdRef.current += 1;
+    setLancamentos((atual) => atual.map((item) => (item.id === salvo.id ? salvo : item)));
+    setClassificando(null);
+    if (haviaCargaEmVoo) {
+      carregarDados();
+    }
+  }
 
   const modalLancamento = useModalAcessivel(isModalLancamentoAberto, fecharModalLancamento);
   const modalDelete = useModalAcessivel(isDeleteModalAberto, fecharModalDelete, {
@@ -699,6 +766,12 @@ export default function ConciliacaoPage() {
       return;
     }
 
+    const erroContasForm = erroDasContas(formData);
+    if (erroContasForm) {
+      setErroFormulario(erroContasForm);
+      return;
+    }
+
     if (!clienteIdEfetivo) {
       setErroFormulario('Selecione um cliente antes de adicionar o lançamento.');
       return;
@@ -715,6 +788,9 @@ export default function ConciliacaoPage() {
         tipo: formData.tipo,
         valor: valorNumero,
         ...(categoria ? { categoria } : {}),
+        ...(formData.conta_debito_id
+          ? { conta_debito_id: formData.conta_debito_id, conta_credito_id: formData.conta_credito_id }
+          : {}),
       });
 
       // Invalida qualquer carregarDados() ainda em voo disparado antes desta
@@ -1041,6 +1117,7 @@ export default function ConciliacaoPage() {
                   </h2>
                   <p className="mt-1 text-sm text-zinc-500">
                     Registros contábeis do período selecionado.
+                    {lancamentos.some(semConta) ? ` ${lancamentos.filter(semConta).length} sem conta.` : ''}
                   </p>
                 </div>
 
@@ -1082,7 +1159,11 @@ export default function ConciliacaoPage() {
                   <ul id="lista-lancamentos-cards" className="grid gap-3 p-4 lg:hidden">
                     {lancamentosVisiveis.map((lancamento, index) => (
                       <li key={lancamento?.id || `${lancamento?.descricao}-${index}`}>
-                        <LancamentoCard lancamento={lancamento} onExcluir={abrirModalDelete} />
+                        <LancamentoCard
+                          lancamento={lancamento}
+                          onExcluir={abrirModalDelete}
+                          onClassificar={abrirClassificar}
+                        />
                       </li>
                     ))}
                   </ul>
@@ -1108,6 +1189,7 @@ export default function ConciliacaoPage() {
                             </td>
                             <td className="px-4 py-3 text-zinc-700">
                               <TextoExpansivel texto={lancamento?.descricao || '-'} />
+                              {semConta(lancamento) ? <SeloSemConta /> : null}
                             </td>
                             <td className="whitespace-nowrap px-4 py-3">
                               <BadgeTipoLancamento tipo={lancamento?.tipo} />
@@ -1127,17 +1209,24 @@ export default function ConciliacaoPage() {
                               </span>
                             </td>
                             <td className="whitespace-nowrap px-4 py-3">
-                              {!lancamento?.conciliado ? (
+                              <div className="flex gap-2">
                                 <button
                                   type="button"
-                                  onClick={(event) => abrirModalDelete(lancamento, event.currentTarget)}
-                                  className="rounded-md border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-100"
+                                  onClick={(event) => abrirClassificar(lancamento, event.currentTarget)}
+                                  className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100"
                                 >
-                                  Excluir
+                                  {semConta(lancamento) ? 'Classificar' : 'Reclassificar'}
                                 </button>
-                              ) : (
-                                <span className="text-xs text-zinc-400">-</span>
-                              )}
+                                {!lancamento?.conciliado ? (
+                                  <button
+                                    type="button"
+                                    onClick={(event) => abrirModalDelete(lancamento, event.currentTarget)}
+                                    className="rounded-md border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-100"
+                                  >
+                                    Excluir
+                                  </button>
+                                ) : null}
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -1444,7 +1533,7 @@ export default function ConciliacaoPage() {
             aria-modal="true"
             aria-labelledby="titulo-modal-novo-lancamento"
             tabIndex={-1}
-            className="w-full max-w-xl rounded-xl border border-zinc-200 bg-white shadow-xl outline-none"
+            className="max-h-full w-full max-w-xl overflow-y-auto rounded-xl border border-zinc-200 bg-white shadow-xl outline-none"
           >
             <header className="flex items-start justify-between border-b border-zinc-200 p-5">
               <div>
@@ -1560,11 +1649,19 @@ export default function ConciliacaoPage() {
                     className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"
                   />
                 </div>
+                <CamposContas
+                  contas={contas}
+                  erroContas={erroContas}
+                  valores={formData}
+                  onChange={handleFormChange}
+                  disabled={isSavingLancamento}
+                />
               </div>
 
               {erroFormulario ? (
                 <p className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
                   {erroFormulario}
+                  <LinkCompetenciaFechada mensagem={erroFormulario} clienteId={clienteIdEfetivo} />
                 </p>
               ) : null}
 
@@ -1590,6 +1687,18 @@ export default function ConciliacaoPage() {
             </form>
           </section>
         </div>
+      ) : null}
+
+      {classificando ? (
+        <ModalClassificar
+          lancamento={classificando.lancamento}
+          gatilho={classificando.gatilho}
+          contas={contas}
+          erroContas={erroContas}
+          clienteId={clienteIdEfetivo}
+          onFechar={() => setClassificando(null)}
+          onSalvo={lancamentoClassificado}
+        />
       ) : null}
 
       {isDeleteModalAberto && lancamentoParaDeletar ? (
@@ -1619,6 +1728,7 @@ export default function ConciliacaoPage() {
             {erroDelete ? (
               <p className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
                 {erroDelete}
+                <LinkCompetenciaFechada mensagem={erroDelete} clienteId={clienteIdEfetivo} />
               </p>
             ) : null}
 
