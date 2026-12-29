@@ -1,6 +1,6 @@
 'use client';
 
-import AutomacaoCard from '../../../components/dashboard/AutomacaoCard';
+import AreaPage from '../../../components/dashboard/AreaPage';
 import {
   AssinaturaIcon,
   CicloIcon,
@@ -65,19 +65,10 @@ const AUTOMACOES = [
 
 export default function SocietarioAreaPage() {
   return (
-    <main className="space-y-6 p-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-zinc-900">Societário</h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          Automações de constituição, alteração e regularização de empresas.
-        </p>
-      </header>
-
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {AUTOMACOES.map((automacao) => (
-          <AutomacaoCard key={automacao.nome} {...automacao} />
-        ))}
-      </section>
-    </main>
+    <AreaPage
+      titulo="Societário"
+      descricao="Automações de constituição, alteração e regularização de empresas."
+      automacoes={AUTOMACOES}
+    />
   );
 }

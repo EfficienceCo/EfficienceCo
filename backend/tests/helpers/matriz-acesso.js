@@ -34,7 +34,6 @@ export const MATRIZ = {
   "GET /regras/:clienteId": agente(AGENTE_TOKEN),
   "GET /eventos/agente": agente(AGENTE_TOKEN),
   "POST /eventos": agente(AGENTE_TOKEN),
-  "POST /processos/:id/etapas/:etapaId/concluir": agente(AGENTE_TOKEN),
   "GET /processos/etapas/agente": agente(AGENTE_TOKEN),
   "POST /processos/etapas/:etapaId/concluir-execucao": agente(AGENTE_TOKEN),
   "POST /folha/upload/agente": agente(AGENTE_TOKEN),

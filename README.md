@@ -22,7 +22,6 @@ efficience-co/
 ├── README.md
 ├── .gitignore
 ├── .env.example
-├── setup.py                        # Gera toda a estrutura do projeto automaticamente
 │
 ├── docs/                           # Documentação geral
 │   ├── arquitetura.md
@@ -116,22 +115,19 @@ O sistema é híbrido: parte roda na nuvem, parte roda na máquina do cliente.
 git clone https://github.com/seu-usuario/efficience-co.git
 cd efficience-co
 
-# 2. Gere a estrutura de arquivos (apenas na primeira vez)
-python setup.py
-
-# 3. Backend
+# 2. Backend
 cd backend
 cp .env.example .env
 npm install
 npm run dev
 
-# 4. Frontend
+# 3. Frontend
 cd ../frontend
 cp .env.example .env
 npm install
 npm run dev
 
-# 5. Agente local
+# 4. Agente local
 cd ../agente
 cp .env.example .env
 pip install -r requirements.txt

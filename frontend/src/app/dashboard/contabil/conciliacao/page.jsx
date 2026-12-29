@@ -9,7 +9,7 @@ import ErroComRetentativa from '../../../../components/ui/ErroComRetentativa';
 import TextoExpansivel from '../../../../components/ui/TextoExpansivel';
 import useModalAcessivel from '../../../../hooks/useModalAcessivel';
 import { finalDaConta, nomeDoBanco, rotuloBancoConta } from '../../../../utils/bancoConta';
-import { obterMensagemErro } from './mensagens-conciliacao';
+import { obterMensagemErro } from '../../../../lib/erros';
 import { listarClientes } from '../../../../services/clientes.service';
 import {
   buscarExtratoAtual,
@@ -20,6 +20,9 @@ import {
   listarLancamentosContabeis,
   uploadExtrato,
 } from '../../../../services/conciliacao.service';
+import { normalizarLista, obterIdCliente, obterNomeCliente } from '../../../../lib/respostas';
+import { formatarData, formatarDataHora, formatarValor } from '../../../../lib/formatadores';
+import Spinner from '../../../../components/ui/Spinner';
 
 const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
 
@@ -131,46 +134,6 @@ function dataNoPeriodo(dataIso, mes, ano) {
   return Boolean(match) && Number(match[1]) === ano && Number(match[2]) === mes;
 }
 
-function normalizarLista(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
-
-  if (Array.isArray(payload?.items)) {
-    return payload.items;
-  }
-
-  return [];
-}
-
-function normalizarClientes(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
-
-  if (Array.isArray(payload?.clientes)) {
-    return payload.clientes;
-  }
-
-  return [];
-}
-
-function obterIdCliente(cliente) {
-  return cliente?.id || cliente?.cliente_id || cliente?.clienteId || '';
-}
-
-function obterNomeCliente(cliente) {
-  return cliente?.nome || cliente?.razao_social || cliente?.email || obterIdCliente(cliente);
-}
-
 // Últimos 5 anos, mais o ano selecionado se ele estiver fora dessa janela (o
 // atalho "Ir para <mês>/<ano>" do erro de período pode levar a um ano antigo).
 function obterAnosDisponiveis(anoSelecionado) {
@@ -185,52 +148,6 @@ function obterAnosDisponiveis(anoSelecionado) {
 function obterMesAnoAtual() {
   const hoje = new Date();
   return { mes: hoje.getMonth() + 1, ano: hoje.getFullYear() };
-}
-
-function formatarData(data) {
-  if (!data) {
-    return '-';
-  }
-
-  const dataTexto = String(data).slice(0, 10);
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dataTexto);
-
-  if (!match) {
-    return '-';
-  }
-
-  const valor = new Date(
-    Number.parseInt(match[1], 10),
-    Number.parseInt(match[2], 10) - 1,
-    Number.parseInt(match[3], 10),
-  );
-
-  return Number.isNaN(valor.getTime())
-    ? '-'
-    : new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(valor);
-}
-
-function formatarDataHora(data) {
-  if (!data) {
-    return '-';
-  }
-
-  const valor = new Date(data);
-  if (Number.isNaN(valor.getTime())) {
-    return '-';
-  }
-
-  return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(valor);
-}
-
-function formatarValor(valor) {
-  const numero = Number(valor);
-
-  if (!Number.isFinite(numero)) {
-    return '-';
-  }
-
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(numero);
 }
 
 function formatarTipoLancamento(tipo) {
@@ -373,15 +290,6 @@ function SessaoCard({ sessao, clienteId }) {
   );
 }
 
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-700"
-    />
-  );
-}
-
 function UploadIcon() {
   return (
     <svg
@@ -473,7 +381,7 @@ export default function ConciliacaoPage() {
 
     try {
       const data = await listarClientes();
-      setClientes(normalizarClientes(data));
+      setClientes(normalizarLista(data, 'clientes'));
     } catch (error) {
       setErroClientes(obterMensagemErro(error, 'Não foi possível carregar os clientes.'));
     } finally {

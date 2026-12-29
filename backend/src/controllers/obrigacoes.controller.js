@@ -1,7 +1,10 @@
 ﻿import supabase from "../config/database.js";
-import { PERFIS } from "../config/perfis.js";
-import { resolverClienteId } from "../middlewares/permissao.middleware.js";
-import { aplicarFiltroPeriodo, erroPeriodoConsulta, hojeNoBrasil } from "../utils/periodo.util.js";
+import {
+  aplicarIsolamentoCliente,
+  pertenceAoCliente,
+  resolverClienteId,
+} from "../middlewares/permissao.middleware.js";
+import { aplicarFiltroPeriodo, erroPeriodoConsulta, hojeNoBrasil, somarDiasISO } from "../utils/periodo.util.js";
 import { ehUuid } from "../utils/uuid.util.js";
 
 function sanitizarNome(nome) {
@@ -28,7 +31,7 @@ function extDeMime(mimetype) {
 
 function construirNomeArquivo(nomeObrigacao, obrigacaoId, mimetype) {
   const nomeSanitizado = sanitizarNome(nomeObrigacao);
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = hojeNoBrasil();
   const ext = extDeMime(mimetype);
   return `${nomeSanitizado}_${obrigacaoId}_${hoje}_comprovante.${ext}`;
 }
@@ -61,17 +64,6 @@ function aplicarFiltroStatus(query, status, agora = new Date()) {
   return query.eq("status", status);
 }
 
-function aplicarIsolamentoCliente(query, req) {
-  if (req.usuario?.perfil === PERFIS.ADMIN_EFFICIENCE) return query;
-  return query.eq("cliente_id", req.usuario?.cliente_id);
-}
-
-function obrigacaoPertenceAoCliente(req, obrigacao) {
-  return (
-    req.usuario?.perfil === PERFIS.ADMIN_EFFICIENCE ||
-    obrigacao?.cliente_id === req.usuario?.cliente_id
-  );
-}
 export async function listarObrigacoes(req, res) {
   const clienteId = resolverClienteId(req);
   if (!clienteId) {
@@ -206,7 +198,7 @@ export async function atualizarObrigacao(req, res) {
   }
 
   // Isolamento multi-tenant: outro cliente é indistinguível de um id inexistente.
-  if (!obrigacao || !obrigacaoPertenceAoCliente(req, obrigacao)) {
+  if (!pertenceAoCliente(req, obrigacao)) {
     return res.status(404).json({ erro: "Obrigação não encontrada" });
   }
 
@@ -274,7 +266,7 @@ export async function deletarObrigacao(req, res) {
   }
 
   // Isolamento multi-tenant: outro cliente é indistinguível de um id inexistente.
-  if (!obrigacao || !obrigacaoPertenceAoCliente(req, obrigacao)) {
+  if (!pertenceAoCliente(req, obrigacao)) {
     return res.status(404).json({ erro: "Obrigação não encontrada" });
   }
 
@@ -318,12 +310,8 @@ export async function proximasObrigacoes(req, res) {
   }
 
   const dias = Math.max(1, parseInt(req.query.dias) || 7);
-  const hoje = new Date();
-  const limite = new Date(hoje);
-  limite.setDate(limite.getDate() + dias);
-
-  const hojeStr = hoje.toISOString().slice(0, 10);
-  const limiteStr = limite.toISOString().slice(0, 10);
+  const hojeStr = hojeNoBrasil();
+  const limiteStr = somarDiasISO(hojeStr, dias);
 
   const { data, error } = await supabase
     .from("obrigacoes")
@@ -366,7 +354,7 @@ export async function concluirObrigacao(req, res) {
   }
 
   // Isolamento multi-tenant: outro cliente é indistinguível de um id inexistente.
-  if (!obrigacao || !obrigacaoPertenceAoCliente(req, obrigacao)) {
+  if (!pertenceAoCliente(req, obrigacao)) {
     return res.status(404).json({ erro: "Obrigação não encontrada" });
   }
 

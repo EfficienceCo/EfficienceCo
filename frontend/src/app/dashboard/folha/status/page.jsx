@@ -11,6 +11,9 @@ import {
   tentarNovamenteGerarSaidaFolha,
 } from '../../../../services/folha.service';
 import { obterNomeArquivoDownload } from '../../../../services/http-header.util';
+import { obterMensagemErro } from '../../../../lib/erros';
+import { formatarDataHora } from '../../../../lib/formatadores';
+import Spinner from '../../../../components/ui/Spinner';
 
 const STORAGE_KEY = 'efficience:folha:processamentos';
 const POLLING_INTERVAL_MS = 5000;
@@ -46,20 +49,6 @@ const STATUS_META = {
     classes: 'bg-rose-100 text-rose-800 ring-rose-200',
   },
 };
-
-// Sem resposta do servidor o axios devolve texto cru em inglês ("Network Error"); resposta
-// sem mensagem ("Request failed with status code 500") também. Nos dois casos a tela fala português.
-function obterMensagemErro(error, fallback = 'Não foi possível atualizar o processamento.') {
-  const semResposta =
-    !error?.response &&
-    (Boolean(error?.request) || error?.code === 'ERR_NETWORK' || error?.code === 'ECONNABORTED');
-
-  if (semResposta) {
-    return 'Não foi possível falar com o servidor. Verifique sua conexão e tente novamente.';
-  }
-
-  return error?.response?.data?.erro || error?.response?.data?.message || fallback;
-}
 
 const REGEX_MARCAS_DIACRITICAS = /[̀-ͯ]/g;
 
@@ -400,22 +389,6 @@ function formatarTamanho(bytes) {
   return `${Math.max(1, Math.round(numero / 1024))} KB`;
 }
 
-function formatarDataHora(valor) {
-  if (!valor) {
-    return '-';
-  }
-
-  const data = new Date(valor);
-  if (Number.isNaN(data.getTime())) {
-    return '-';
-  }
-
-  return new Intl.DateTimeFormat('pt-BR', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(data);
-}
-
 function formatarMesReferenciaCurto(valor) {
   const mesReferencia = normalizarMesReferencia(valor);
 
@@ -696,15 +669,6 @@ function obterProcessamentoDaUrl(searchParams) {
   );
 }
 
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-sky-600"
-    />
-  );
-}
-
 function RefreshIcon() {
   return (
     <svg
@@ -847,7 +811,7 @@ function ArquivosDownload({ processamentoId, arquivos, baixandoArquivo, onBaixar
               disabled={isBaixando}
               className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-sky-400 bg-sky-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isBaixando ? <Spinner /> : <DownloadIcon />}
+              {isBaixando ? <Spinner cor="azul" /> : <DownloadIcon />}
               {isBaixando ? 'Baixando...' : 'Baixar'}
             </button>
           </li>
@@ -949,7 +913,7 @@ function ProcessamentoCard({
           disabled={estaTentandoNovamente}
           className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-md border border-rose-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {estaTentandoNovamente ? <Spinner /> : <RefreshIcon />}
+          {estaTentandoNovamente ? <Spinner cor="azul" /> : <RefreshIcon />}
           {estaTentandoNovamente ? 'Tentando novamente...' : 'Tentar novamente'}
         </button>
       ) : null}
@@ -1161,12 +1125,12 @@ function StatusFolhaContent() {
                 ok: false,
                 id,
                 naoEncontrado: error?.response?.status === 404,
-                erro: obterMensagemErro(error),
+                erro: obterMensagemErro(error, 'Não foi possível atualizar o processamento.'),
                 processamento: normalizarProcessamento(
                   { id, processamento_id: id },
                   {
                     id,
-                    erro_consulta: obterMensagemErro(error),
+                    erro_consulta: obterMensagemErro(error, 'Não foi possível atualizar o processamento.'),
                     ultima_consulta_em: consultadoEm,
                   },
                 ),
@@ -1314,7 +1278,7 @@ function StatusFolhaContent() {
             disabled={isAtualizando || carregandoLista}
             className={BUTTON_SECONDARY_CLASSES}
           >
-            {isAtualizando ? <Spinner /> : <RefreshIcon />}
+            {isAtualizando ? <Spinner cor="azul" /> : <RefreshIcon />}
             {isAtualizando ? 'Atualizando...' : 'Atualizar lista'}
           </button>
 
@@ -1534,7 +1498,7 @@ function StatusFolhaContent() {
                                 disabled={estaTentandoNovamente}
                                 className="inline-flex items-center justify-center gap-1.5 rounded-md border border-rose-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
                               >
-                                {estaTentandoNovamente ? <Spinner /> : <RefreshIcon />}
+                                {estaTentandoNovamente ? <Spinner cor="azul" /> : <RefreshIcon />}
                                 {estaTentandoNovamente ? 'Tentando novamente...' : 'Tentar novamente'}
                               </button>
                             ) : null}

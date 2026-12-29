@@ -1,62 +1,9 @@
-function formatarDataHora(data) {
-  if (!data) {
-    return '-';
-  }
-
-  const valor = new Date(data);
-
-  if (Number.isNaN(valor.getTime())) {
-    return '-';
-  }
-
-  return new Intl.DateTimeFormat('pt-BR', {
-    dateStyle: 'short',
-    timeStyle: 'medium',
-  }).format(valor);
-}
-
-function IconeSucesso() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="none"
-      className="h-4 w-4"
-    >
-      <circle cx="10" cy="10" r="8.25" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M6.75 10.25 9 12.5l4.5-4.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function IconeErro() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="none"
-      className="h-4 w-4"
-    >
-      <circle cx="10" cy="10" r="8.25" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="m7 7 6 6M13 7l-6 6"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
+import { formatarDataHora } from '../../lib/formatadores';
+import { IconeFalha, IconeSucesso } from '../icons/ResultadoIcons';
 
 export default function LogCard({ log }) {
   const descricao = log?.descricao || 'Sem descrição';
-  const data = formatarDataHora(log?.criado_em);
+  const data = formatarDataHora(log?.criado_em, { segundos: true });
   const sucesso = Boolean(log?.sucesso);
 
   return (
@@ -72,7 +19,7 @@ export default function LogCard({ log }) {
             aria-label={sucesso ? 'Evento com sucesso' : 'Evento com erro'}
             title={sucesso ? 'Sucesso' : 'Erro'}
           >
-            {sucesso ? <IconeSucesso /> : <IconeErro />}
+            {sucesso ? <IconeSucesso /> : <IconeFalha />}
           </span>
 
           <div className="min-w-0">

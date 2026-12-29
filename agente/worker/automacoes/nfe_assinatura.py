@@ -25,9 +25,10 @@ from signxml import (
     methods,
 )
 
+from core.utils import somente_digitos
+
 NS_NFE = "http://www.portalfiscal.inf.br/nfe"
 NS_DS = "http://www.w3.org/2000/09/xmldsig#"
-_ASCII_DIGITS = "0123456789"
 # ICP-Brasil: CNPJ da PJ e CPF da PF (DOC-ICP-04). No A1 real o usual é SAN/otherName.
 _OID_CNPJ = ObjectIdentifier("2.16.76.1.3.3")
 _OID_CPF = ObjectIdentifier("2.16.76.1.3.1")
@@ -45,10 +46,6 @@ def _parser() -> etree.XMLParser:
 
 def _nome_local(elemento: etree._Element) -> str:
     return etree.QName(elemento).localname
-
-
-def _somente_digitos(valor: str) -> str:
-    return "".join(c for c in valor if c in _ASCII_DIGITS)
 
 
 def _elemento_nfe(raiz: etree._Element) -> etree._Element | None:
@@ -73,10 +70,10 @@ def _documento_emitente(nfe: etree._Element) -> str:
     inf = nfe.find(f".//{{{NS_NFE}}}infNFe")
     if inf is None:
         return ""
-    cnpj = _somente_digitos(_texto(inf, f"{{{NS_NFE}}}emit/{{{NS_NFE}}}CNPJ"))
+    cnpj = somente_digitos(_texto(inf, f"{{{NS_NFE}}}emit/{{{NS_NFE}}}CNPJ"))
     if len(cnpj) == 14:
         return cnpj
-    cpf = _somente_digitos(_texto(inf, f"{{{NS_NFE}}}emit/{{{NS_NFE}}}CPF"))
+    cpf = somente_digitos(_texto(inf, f"{{{NS_NFE}}}emit/{{{NS_NFE}}}CPF"))
     if len(cpf) == 11:
         return cpf
     return ""
@@ -98,12 +95,12 @@ def _texto_der_string(value: bytes) -> str:
 
 
 def _cnpj_ou_cpf_de_texto(texto: str, *, oid: ObjectIdentifier | None = None) -> str:
-    digitos = _somente_digitos(texto)
+    digitos = somente_digitos(texto)
     if oid == _OID_CNPJ and len(digitos) >= 14:
         return digitos[:14]
     if oid == _OID_CPF:
         # e-CPF: YYYYMMDD (8) + CPF (11) + NIS + RG… (DOC-ICP-04).
-        if len(texto) >= 19 and _somente_digitos(texto[8:19]) == texto[8:19]:
+        if len(texto) >= 19 and somente_digitos(texto[8:19]) == texto[8:19]:
             return texto[8:19]
         if len(digitos) >= 19:
             return digitos[8:19]

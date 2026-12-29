@@ -5,6 +5,7 @@
 // evento eSocial.
 
 import supabase from "../config/database.js";
+import { MOTIVO_DESLIGAMENTO, registrarDesligamento } from "./desligamento.service.js";
 import { CATEGORIAS_ESTATUTARIAS, formatarData, formatarValor } from "../utils/esocial-xml.util.js";
 
 // Aplica um normalizador do gerador (formatarData/formatarValor), devolvendo
@@ -104,8 +105,9 @@ export async function criarFuncionarioDeS2200({ clienteId, dadosFormulario }) {
 }
 
 /**
- * Marca o desligamento em `funcionarios` a partir de um S-2299 aprovado.
- * Equivale ao PATCH /funcionarios/:id/desligar previsto no #ES-5.
+ * Marca o desligamento em `funcionarios` a partir de um S-2299 aprovado, pela mesma
+ * regra do PATCH /funcionarios/:id/desligar: não troca a data de quem já foi desligado
+ * e não inventa data quando o formulário não traz uma válida.
  *
  * @returns {Promise<{ funcionario: object|null, erro: string|null }>}
  */
@@ -119,24 +121,30 @@ export async function desligarFuncionarioDeS2299({ clienteId, funcionarioId, dad
     dadosFormulario?.desligamento?.data ??
     dadosFormulario?.dataDesligamento;
 
-  const dataDesligamento =
-    normalizar(() => formatarData(dataInformada)) ?? new Date().toISOString().slice(0, 10);
-
-  const { data, error } = await supabase
-    .from("funcionarios")
-    .update({ data_desligamento: dataDesligamento })
-    .eq("id", funcionarioId)
-    .eq("cliente_id", clienteId)
-    .select()
-    .maybeSingle();
-
-  if (error) {
-    console.error(
-      "[esocial-funcionario.service] Erro ao desligar funcionário do S-2299:",
-      error.message,
-    );
-    return { funcionario: null, erro: "Falha ao registrar desligamento a partir do S-2299" };
+  const dataDesligamento = normalizar(() => formatarData(dataInformada));
+  if (!dataDesligamento) {
+    return {
+      funcionario: null,
+      erro: "S-2299 sem data de desligamento válida — desligamento não aplicado",
+    };
   }
 
-  return { funcionario: data, erro: null };
+  const { funcionario, motivo } = await registrarDesligamento({
+    clienteId,
+    funcionarioId,
+    data: dataDesligamento,
+  });
+
+  if (!motivo) return { funcionario, erro: null };
+
+  if (motivo === MOTIVO_DESLIGAMENTO.JA_DESLIGADO) {
+    const dataAtual = String(funcionario.data_desligamento).slice(0, 10);
+    if (dataAtual === dataDesligamento) return { funcionario, erro: null };
+    return {
+      funcionario: null,
+      erro: `Funcionário já desligado em ${dataAtual.split("-").reverse().join("/")} — data mantida`,
+    };
+  }
+
+  return { funcionario: null, erro: "Falha ao registrar desligamento a partir do S-2299" };
 }

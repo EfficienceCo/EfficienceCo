@@ -1,5 +1,10 @@
 import supabase from "../config/database.js";
 
+// Ativa e dentro da validade (sem validade = não expira).
+export function licencaVigente({ ativa, validade }) {
+  return Boolean(ativa && (!validade || new Date(validade) > new Date()));
+}
+
 // Valida o token de licença recebido no header x-licenca-token.
 // Retorna os dados da licença se válida, ou null em qualquer caso de falha.
 // Usada por regras e eventos — rotas acessadas pelo agente Python.
@@ -20,9 +25,6 @@ export async function validarTokenLicenca(token) {
     return null;
   }
 
-  const dentroDoValidade =
-    !data.validade || new Date(data.validade) > new Date();
-
   if (!data.ativa) {
     console.log(
       `[licenca.service] Licença inativa para cliente: ${data.cliente_id}`,
@@ -30,7 +32,7 @@ export async function validarTokenLicenca(token) {
     return null;
   }
 
-  if (!dentroDoValidade) {
+  if (!licencaVigente(data)) {
     console.log(
       `[licenca.service] Licença expirada para cliente: ${data.cliente_id}`,
     );
@@ -50,15 +52,11 @@ export async function licencaAtivaParaCliente(clienteId) {
     return false;
   }
 
-  // .maybeSingle() em vez de .single(): não há UNIQUE(cliente_id) no schema de licencas,
-  // então mais de uma linha pra o mesmo cliente não pode virar erro (.single() falha nesse caso
-  // e bloquearia cliente com licença ativa de verdade). Pega a mais recente.
+  // Um cliente tem no máximo uma licença: UNIQUE(cliente_id), migration 64.
   const { data, error } = await supabase
     .from("licencas")
     .select("ativa, validade")
     .eq("cliente_id", clienteId)
-    .order("criado_em", { ascending: false })
-    .limit(1)
     .maybeSingle();
 
   if (error || !data) {
@@ -66,7 +64,5 @@ export async function licencaAtivaParaCliente(clienteId) {
     return false;
   }
 
-  const dentroDoValidade = !data.validade || new Date(data.validade) > new Date();
-
-  return Boolean(data.ativa && dentroDoValidade);
+  return licencaVigente(data);
 }

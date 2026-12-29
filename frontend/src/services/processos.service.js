@@ -1,26 +1,5 @@
 import api from './api';
-
-function montarParams({ status, tipo, limit, offset } = {}) {
-  const params = {};
-
-  if (status) {
-    params.status = status;
-  }
-
-  if (tipo) {
-    params.tipo = tipo;
-  }
-
-  if (typeof limit === 'number') {
-    params.limit = limit;
-  }
-
-  if (typeof offset === 'number') {
-    params.offset = offset;
-  }
-
-  return Object.keys(params).length > 0 ? params : undefined;
-}
+import { montarParams } from './params.util';
 
 export async function listar({ status, tipo, limit, offset } = {}) {
   const response = await api.get('/processos', {
@@ -54,10 +33,6 @@ export async function expirarExecucaoEtapa(processoId, etapaId, dados = {}) {
     dados,
   );
   return response.data;
-}
-
-export async function listarProcessos({ status, tipo, limit, offset } = {}) {
-  return listar({ status, tipo, limit, offset });
 }
 
 export async function listarProcessosEmAndamento({ tipo, limit, offset } = {}) {

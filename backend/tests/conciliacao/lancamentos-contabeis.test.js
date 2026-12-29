@@ -269,10 +269,10 @@ describe("TEST-9: /lancamentos-contabeis", { timeout: 600_000 }, () => {
       });
     });
 
-    it("id que não é UUID: 404 igual ao inexistente (a rota não valida UUID; o banco recusa a busca)", async () => {
+    it("id que não é UUID: 400, como nas outras rotas com :id (#823)", async () => {
       const antes = await fotografar(banco);
       const resposta = await alterar(ator(A, PERFIL.CLIENTE), "nao-e-uuid", { descricao: "x" });
-      assert.deepEqual([resposta.status, resposta.corpo], [404, { erro: "Lançamento contábil não encontrado" }]);
+      assert.deepEqual([resposta.status, resposta.corpo], [400, { erro: "id deve ser um UUID válido" }]);
       assert.deepEqual(await fotografar(banco), antes);
     });
 
@@ -349,9 +349,9 @@ describe("TEST-9: /lancamentos-contabeis", { timeout: 600_000 }, () => {
       });
     });
 
-    it("id que não é UUID: 404 igual ao inexistente", async () => {
+    it("id que não é UUID: 400, como nas outras rotas com :id (#823)", async () => {
       const resposta = await apagar(ator(A, PERFIL.CLIENTE), "nao-e-uuid");
-      assert.deepEqual([resposta.status, resposta.corpo], [404, { erro: "Lançamento contábil não encontrado" }]);
+      assert.deepEqual([resposta.status, resposta.corpo], [400, { erro: "id deve ser um UUID válido" }]);
     });
 
     it("lançamento já conciliado: 409 'não pode ser removido' e o banco não muda", async () => {

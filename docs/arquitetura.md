@@ -98,12 +98,11 @@ efficience-co/
 │       │       ├── page.jsx
 │       │       └── clientes/page.jsx
 │       ├── components/
-│       │   ├── ui/          # Button, Input, Modal, Table
+│       │   ├── ui/          # ErroComRetentativa, TextoExpansivel
 │       │   ├── layout/      # Sidebar, Header
 │       │   └── dashboard/   # LogCard, StatusLicenca
 │       ├── hooks/
-│       │   ├── useAuth.js
-│       │   └── useApi.js
+│       │   └── useAuth.js
 │       ├── services/
 │       │   ├── api.js
 │       │   ├── auth.service.js

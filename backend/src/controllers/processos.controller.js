@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import supabase from "../config/database.js";
-import { validarTokenLicenca } from "../services/licenca.service.js";
-import { PERFIS } from "../config/perfis.js";
+import { licencaDoAgente } from "../middlewares/licenca-agente.middleware.js";
+import { resolverClienteId } from "../middlewares/permissao.middleware.js";
 import { normalizarCpf, cpfValido } from "../utils/comum.util.js";
 import { ehUuidV4 } from "../utils/uuid.util.js";
 import {
@@ -132,13 +132,6 @@ async function _dependenciaPendente(processoId, acao) {
       erro: `Conclua a etapa "${candidatas[0].descricao}" antes de executar esta etapa`,
     },
   };
-}
-
-function resolverClienteId(req) {
-  if (req.usuario?.perfil === PERFIS.ADMIN_EFFICIENCE) {
-    return req.body.cliente_id || req.query.cliente_id;
-  }
-  return req.usuario?.cliente_id;
 }
 
 function calcularPercentual(etapas) {
@@ -399,29 +392,13 @@ async function _concluirEtapa(processoId, etapaId, clienteId) {
 export async function concluirEtapaJwt(req, res) {
   const { id: processoId, etapaId } = req.params;
 
-  const clienteId =
-    req.usuario.perfil === PERFIS.ADMIN_EFFICIENCE
-      ? req.body.cliente_id || req.query.cliente_id
-      : req.usuario.cliente_id;
+  const clienteId = resolverClienteId(req);
 
   if (!clienteId) {
     return res.status(400).json({ erro: "cliente_id é obrigatório" });
   }
 
   const resultado = await _concluirEtapa(processoId, etapaId, clienteId);
-  return res.status(resultado.status).json(resultado.body);
-}
-
-export async function concluirEtapaLicenca(req, res) {
-  const token = req.headers["x-licenca-token"];
-  const licenca = await validarTokenLicenca(token);
-
-  if (!licenca) {
-    return res.status(401).json({ erro: "Token de licença inválido ou expirado" });
-  }
-
-  const { id: processoId, etapaId } = req.params;
-  const resultado = await _concluirEtapa(processoId, etapaId, licenca.cliente_id);
   return res.status(resultado.status).json(resultado.body);
 }
 
@@ -532,16 +509,13 @@ export async function executarAcaoEtapaJwt(req, res) {
   const { id: processoId, etapaId } = req.params;
   const body = corpoObjeto(req);
 
-  const clienteId =
-    req.usuario.perfil === PERFIS.ADMIN_EFFICIENCE
-      ? body.cliente_id || req.query.cliente_id
-      : req.usuario.cliente_id;
+  const clienteId = resolverClienteId(req);
 
   if (!clienteId) {
     return res.status(400).json({ erro: "cliente_id é obrigatório" });
   }
 
-  const { cliente_id, ...payload } = body;
+  const { cliente_id: _clienteId, clienteId: _clienteIdCamel, ...payload } = body;
   const resultado = await _executarAcaoEtapa(processoId, etapaId, clienteId, payload);
   return res.status(resultado.status).json(resultado.body);
 }
@@ -628,10 +602,7 @@ export async function expirarExecucaoEtapaJwt(req, res) {
   const { id: processoId, etapaId } = req.params;
   const body = corpoObjeto(req);
 
-  const clienteId =
-    req.usuario?.perfil === PERFIS.ADMIN_EFFICIENCE
-      ? body.cliente_id || req.query.cliente_id
-      : req.usuario?.cliente_id;
+  const clienteId = resolverClienteId(req);
 
   if (!clienteId) {
     return res.status(400).json({ erro: "cliente_id é obrigatório" });
@@ -675,12 +646,8 @@ async function reivindicarEtapaAgente(etapa, limiteLease, iniciadoEm) {
 // O polling também reivindica as etapas de forma condicional. Assim, consultas
 // concorrentes não recebem o mesmo trabalho. Claims abandonados expiram após o lease.
 export async function listarEtapasProntasAgente(req, res) {
-  const token = req.headers["x-licenca-token"];
-  const licenca = await validarTokenLicenca(token);
-
-  if (!licenca) {
-    return res.status(401).json({ erro: "Token de licença inválido ou expirado" });
-  }
+  const licenca = await licencaDoAgente(req, res);
+  if (!licenca) return;
 
   const agora = new Date();
   const iniciadoEm = agora.toISOString();
@@ -746,12 +713,8 @@ export async function listarEtapasProntasAgente(req, res) {
 // ao terminar de executar a ação da etapa.
 // A migration 94 grava evento/notificação na mesma transação do UPDATE da etapa.
 export async function concluirExecucaoEtapaAgente(req, res) {
-  const token = req.headers["x-licenca-token"];
-  const licenca = await validarTokenLicenca(token);
-
-  if (!licenca) {
-    return res.status(401).json({ erro: "Token de licença inválido ou expirado" });
-  }
+  const licenca = await licencaDoAgente(req, res);
+  if (!licenca) return;
 
   const { etapaId } = req.params;
   const {

@@ -9,7 +9,7 @@ const CERT_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 const CERT_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
 
 /** Data fixa: 2026-09-07 (segunda) — evita flakiness de fuso/relógio. */
-const HOJE = new Date(2026, 8, 7);
+const HOJE = new Date("2026-09-07T12:00:00Z");
 
 function dataEmDias(hoje, n) {
   const d = new Date(Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()));

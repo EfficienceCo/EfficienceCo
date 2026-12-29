@@ -4,24 +4,8 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { baixarTemplateFolha } from '../../services/folha.service';
 import WidgetCard from './WidgetCard';
-
-function obterMensagemErro(error, fallback = 'Não foi possível baixar a planilha modelo.') {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
-}
-
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-700"
-    />
-  );
-}
+import { obterMensagemErro } from '../../lib/erros';
+import Spinner from '../ui/Spinner';
 
 export default function FolhaManualWidget() {
   const [isBaixando, setIsBaixando] = useState(false);
@@ -42,7 +26,7 @@ export default function FolhaManualWidget() {
       link.remove();
       window.URL.revokeObjectURL(url);
     } catch (error) {
-      setErro(obterMensagemErro(error));
+      setErro(obterMensagemErro(error, 'Não foi possível baixar a planilha modelo.'));
     } finally {
       setIsBaixando(false);
     }

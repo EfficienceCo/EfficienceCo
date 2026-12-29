@@ -1,10 +1,12 @@
 import supabase from "../config/database.js";
 import { PERFIS } from "../config/perfis.js";
+import { pertenceAoCliente, resolverClienteId } from "../middlewares/permissao.middleware.js";
 import { aplicarFiltroPeriodo, erroPeriodoConsulta } from "../utils/periodo.util.js";
 import { buscarTodasAsLinhas } from "../utils/paginacao.util.js";
 import { ehUuid } from "../utils/uuid.util.js";
 import { dataIsoValida } from "../utils/data.util.js";
-import { camposFaltando } from "../utils/comum.util.js";
+import { camposFaltando, VALOR_MAXIMO } from "../utils/comum.util.js";
+import { responderCamposInvalidos } from "../utils/resposta-http.util.js";
 import { CATEGORIA_MAXIMO, DESCRICAO_MAXIMO } from "../utils/texto-conciliacao.util.js";
 
 const TIPOS_VALIDOS = new Set(["credito", "debito"]);
@@ -16,10 +18,6 @@ const CAMPOS_OBRIGATORIOS = [
   "tipo",
   "descricao",
 ];
-
-// valor é NUMERIC(15,2) (migration 67): 13 dígitos inteiros. Acima disso o
-// Postgres estoura com "numeric field overflow" e o insert vira 500.
-const VALOR_MAXIMO = 9999999999999.99;
 
 function validarValor(valor) {
   const numero =
@@ -104,10 +102,6 @@ function validarCampos(body) {
   return { valores, campos };
 }
 
-function responderCamposInvalidos(res, campos) {
-  return res.status(400).json({ erro: Object.values(campos).join("; "), campos });
-}
-
 const CAMPOS_CONTA = ["conta_debito_id", "conta_credito_id"];
 
 // Partida dobrada: as duas contas vêm juntas, são diferentes, analíticas e do cliente.
@@ -135,14 +129,6 @@ function responderCompetenciaFechada(res, error) {
   if (!error.message?.includes("competencia_fechada")) return false;
   res.status(409).json({ erro: "Competência fechada: reabra o balancete antes de alterar lançamentos" });
   return true;
-}
-
-// GET usa clienteId (camelCase) — mesmo padrão do dashboard em lancamentos-fiscais.controller.js.
-function resolverClienteIdQuery(req) {
-  if (req.usuario?.perfil === PERFIS.ADMIN_EFFICIENCE) {
-    return req.query.clienteId;
-  }
-  return req.usuario?.cliente_id;
 }
 
 export async function criarLancamentoContabil(req, res) {
@@ -200,7 +186,7 @@ export async function criarLancamentoContabil(req, res) {
 }
 
 export async function listarLancamentosContabeis(req, res) {
-  const clienteId = resolverClienteIdQuery(req);
+  const clienteId = resolverClienteId(req);
 
   if (!clienteId) {
     return res.status(400).json({ erro: "clienteId é obrigatório" });
@@ -248,11 +234,7 @@ export async function atualizarLancamentoContabil(req, res) {
 
   // Isolamento multi-tenant: 404 nunca 403
   if (
-    erroBusca ||
-    !lancamento ||
-    (req.usuario.perfil !== PERFIS.ADMIN_EFFICIENCE &&
-      lancamento.cliente_id !== req.usuario.cliente_id)
-  ) {
+    erroBusca ||!pertenceAoCliente(req, lancamento)) {
     return res.status(404).json({ erro: "Lançamento contábil não encontrado" });
   }
 
@@ -312,11 +294,7 @@ export async function deletarLancamentoContabil(req, res) {
 
   // Isolamento multi-tenant: 404 nunca 403
   if (
-    erroBusca ||
-    !lancamento ||
-    (req.usuario.perfil !== PERFIS.ADMIN_EFFICIENCE &&
-      lancamento.cliente_id !== req.usuario.cliente_id)
-  ) {
+    erroBusca ||!pertenceAoCliente(req, lancamento)) {
     return res.status(404).json({ erro: "Lançamento contábil não encontrado" });
   }
 

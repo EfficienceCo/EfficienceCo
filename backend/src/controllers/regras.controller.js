@@ -1,6 +1,6 @@
 import supabase from "../config/database.js";
-import { validarTokenLicenca } from "../services/licenca.service.js";
-import { PERFIS, resolverClienteId } from "../middlewares/permissao.middleware.js";
+import { licencaDoAgente } from "../middlewares/licenca-agente.middleware.js";
+import { pertenceAoCliente, resolverClienteId } from "../middlewares/permissao.middleware.js";
 
 const ACOES_VALIDAS = new Set([
   "mover",
@@ -24,6 +24,7 @@ const ACOES_EXIGEM_ORIGEM = new Set([
   "upload_folha",
 ]);
 
+import { valorInformado } from "../utils/comum.util.js";
 import { caminhoWindowsAbsolutoValido } from "../utils/caminho-windows.util.js";
 
 export { caminhoWindowsAbsolutoValido };
@@ -45,10 +46,6 @@ function parseCondicao(condicao) {
   }
 }
 
-function campoPreenchido(valor) {
-  return valor !== undefined && valor !== null && String(valor).trim() !== "";
-}
-
 /**
  * Valida campos por ação. Em PATCH parcial (sem acao no body), só valida o que veio.
  */
@@ -65,7 +62,7 @@ function validarCamposPorAcao({ acao, pasta_origem, pasta_destino, condicao }, {
 
   if (acaoEfetiva && ACOES_EXIGEM_ORIGEM.has(acaoEfetiva)) {
     if (!parcial || pasta_origem !== undefined) {
-      if (!campoPreenchido(pasta_origem)) {
+      if (!valorInformado(pasta_origem)) {
         return { erro: "pasta_origem é obrigatória para esta ação" };
       }
       if (validarFormatoOrigem && !caminhoWindowsAbsolutoValido(pasta_origem)) {
@@ -78,7 +75,7 @@ function validarCamposPorAcao({ acao, pasta_origem, pasta_destino, condicao }, {
 
   if (acaoEfetiva && ACOES_EXIGEM_DESTINO.has(acaoEfetiva)) {
     if (!parcial || pasta_destino !== undefined) {
-      if (!campoPreenchido(pasta_destino)) {
+      if (!valorInformado(pasta_destino)) {
         return { erro: "pasta_destino é obrigatória para esta ação" };
       }
     }
@@ -86,7 +83,7 @@ function validarCamposPorAcao({ acao, pasta_origem, pasta_destino, condicao }, {
 
   // abertura_empresa não exige origem, mas o formulário espelha o destino em pasta_origem
   // (e o agente observa pasta_origem de toda regra ativa) — então o destino também é absoluto.
-  if (acaoEfetiva === "abertura_empresa" && validarFormatoDestino && campoPreenchido(pasta_destino)) {
+  if (acaoEfetiva === "abertura_empresa" && validarFormatoDestino && valorInformado(pasta_destino)) {
     if (!caminhoWindowsAbsolutoValido(pasta_destino)) {
       return {
         erro: "pasta_destino inválida: informe um caminho absoluto do Windows (ex.: C:\\Docs\\Clientes)",
@@ -102,7 +99,7 @@ function validarCamposPorAcao({ acao, pasta_origem, pasta_destino, condicao }, {
         typeof condicao === "string" && condicao.startsWith("nome_empresa=")
           ? condicao.split("=", 2)[1]
           : null;
-      if (!campoPreenchido(nome) && !campoPreenchido(legado)) {
+      if (!valorInformado(nome) && !valorInformado(legado)) {
         return { erro: "condicao.nome_empresa é obrigatória para abertura_empresa" };
       }
     }
@@ -195,10 +192,7 @@ export async function atualizarRegra(req, res) {
     return res.status(404).json({ erro: "Regra não encontrada" });
   }
 
-  if (
-    req.usuario.perfil !== PERFIS.ADMIN_EFFICIENCE &&
-    regra.cliente_id !== req.usuario.cliente_id
-  ) {
+  if (!pertenceAoCliente(req, regra)) {
     return res.status(403).json({ erro: "Sem permissão para alterar esta regra" });
   }
 
@@ -269,10 +263,7 @@ export async function deletarRegra(req, res) {
     return res.status(404).json({ erro: "Regra não encontrada" });
   }
 
-  if (
-    req.usuario.perfil !== PERFIS.ADMIN_EFFICIENCE &&
-    regra.cliente_id !== req.usuario.cliente_id
-  ) {
+  if (!pertenceAoCliente(req, regra)) {
     return res.status(403).json({ erro: "Sem permissão para remover esta regra" });
   }
 
@@ -290,12 +281,8 @@ export async function deletarRegra(req, res) {
 
 export async function buscarVersaoRegras(req, res) {
   const { clienteId } = req.params;
-  const token = req.headers["x-licenca-token"];
-
-  const licenca = await validarTokenLicenca(token);
-  if (!licenca) {
-    return res.status(401).json({ erro: "Token de licença inválido ou expirado" });
-  }
+  const licenca = await licencaDoAgente(req, res);
+  if (!licenca) return;
 
   if (licenca.cliente_id !== clienteId) {
     return res.status(403).json({ erro: "Token não pertence a este cliente" });
@@ -317,14 +304,8 @@ export async function buscarVersaoRegras(req, res) {
 
 export async function buscarRegras(req, res) {
   const { clienteId } = req.params;
-  const token = req.headers["x-licenca-token"];
-
-  const licenca = await validarTokenLicenca(token);
-  if (!licenca) {
-    return res
-      .status(401)
-      .json({ erro: "Token de licença inválido ou expirado" });
-  }
+  const licenca = await licencaDoAgente(req, res);
+  if (!licenca) return;
 
   if (licenca.cliente_id !== clienteId) {
     return res.status(403).json({ erro: "Token não pertence a este cliente" });

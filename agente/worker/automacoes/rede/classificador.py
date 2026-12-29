@@ -100,10 +100,6 @@ def classificar_documento(arquivo_path, model_path=DEFAULT_MODEL_PATH, threshold
     }
 
 
-# Alias para retrocompatibilidade com chamadas existentes
-classificar_documento_pdf = classificar_documento
-
-
 if __name__ == "__main__":
     caminho_arquivo = sys.argv[1] if len(sys.argv) > 1 else os.path.join(BASE_DIR, "documento_teste.pdf")
 

@@ -1,20 +1,6 @@
 import api from './api';
 import { converterBlobDeErroParaJson } from './http-erro.util';
-
-// Remove chaves undefined e devolve undefined se não sobrar nada, para o axios
-// omitir o parâmetro em vez de mandar "campo=undefined" na querystring — mesmo
-// padrão de fiscal.service.js / apuracao.service.js.
-function montarParams(params = {}) {
-  const limpos = {};
-
-  for (const [chave, valor] of Object.entries(params)) {
-    if (valor !== undefined) {
-      limpos[chave] = valor;
-    }
-  }
-
-  return Object.keys(limpos).length > 0 ? limpos : undefined;
-}
+import { montarParams } from './params.util';
 
 // ---------------------------------------------------------------------------
 // Funcionários (#ES-5)
@@ -69,15 +55,6 @@ export async function buscarEventoEsocial(id) {
 export async function aprovarEventoEsocial(id) {
   const response = await api.patch(`/eventos-esocial/${id}/aprovar`);
   return response.data;
-}
-
-// GET /eventos-esocial/:id/xml — monta a URL absoluta do XML reaproveitando a
-// baseURL configurada no axios. Retorna string (sem request). O backend exige
-// token no header Authorization, então navegação direta do browser não
-// autentica: para baixar dentro do app use baixarXmlEventoEsocial().
-export function urlDownloadEventoEsocial(id) {
-  const base = (api.defaults.baseURL || '').replace(/\/$/, '');
-  return `${base}/eventos-esocial/${id}/xml`;
 }
 
 // GET /eventos-esocial/:id/xml — download autenticado do XML como Blob. Só

@@ -1,3 +1,5 @@
+import { valorInformado } from "./comum.util.js";
+
 // O PostgREST corta a resposta em 1000 linhas e não avisa (db-max-rows).
 // .limit(1001) não passa desse teto: a lista inteira sai página a página.
 export const TAMANHO_PAGINA_POSTGREST = 1000;
@@ -5,6 +7,38 @@ export const TAMANHO_PAGINA_POSTGREST = 1000;
 // `.in("id", [...])` vai na URL. Centenas de UUIDs estouram o limite do gateway
 // e a resposta vira 500. Lotes de 100 cabem e batem no padrão do #691/#692.
 export const LOTE_CONSULTA_IDS = 100;
+
+const LIMITE_PADRAO = 20;
+const LIMITE_MAXIMO = 100;
+
+// limit/offset da query. Ausente usa o padrão. Presente e inválido (negativo, zero
+// no limit, texto) devolve `erro` para o 400: parseInt("-1") || 20 deixa o -1
+// passar, o .range fica negativo e o PostgREST responde 500.
+export function lerPaginacao(query) {
+  let limit = LIMITE_PADRAO;
+  if (valorInformado(query.limit)) {
+    const numero = Number(query.limit);
+    if (!Number.isSafeInteger(numero) || numero < 1) {
+      return { erro: "limit deve ser um inteiro maior que zero" };
+    }
+    limit = Math.min(numero, LIMITE_MAXIMO);
+  }
+
+  let offset = 0;
+  if (valorInformado(query.offset)) {
+    const numero = Number(query.offset);
+    if (!Number.isSafeInteger(numero) || numero < 0) {
+      return { erro: "offset deve ser um inteiro maior ou igual a zero" };
+    }
+    offset = numero;
+  }
+
+  if (!Number.isSafeInteger(offset + limit - 1)) {
+    return { erro: "offset excede o máximo que a listagem aceita" };
+  }
+
+  return { limit, offset };
+}
 
 const RANGE_NAO_SATISFAZ = "Requested range not satisfiable";
 

@@ -52,17 +52,6 @@ func (c *Controller) IsRunning() bool {
 	return c.isRunningLocked()
 }
 
-// PID returns the locked PID if the process is our agent and alive.
-func (c *Controller) PID() (int, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	pid, tracked, ok := c.readLock()
-	if !ok || !c.isOurProcess(pid, tracked) {
-		return 0, false
-	}
-	return pid, true
-}
-
 func (c *Controller) isRunningLocked() bool {
 	pid, tracked, ok := c.readLock()
 	if !ok {

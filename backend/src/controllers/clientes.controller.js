@@ -1,5 +1,5 @@
 import supabase from "../config/database.js";
-import { validarTokenLicenca } from "../services/licenca.service.js";
+import { licencaDoAgente } from "../middlewares/licenca-agente.middleware.js";
 import {
   ANEXOS_SIMPLES,
   REGIMES_TRIBUTARIOS,
@@ -148,11 +148,8 @@ export async function buscarCliente(req, res) {
 
 /** Agente: resolve nome da pasta da empresa a partir do CNPJ. */
 export async function buscarClientePorCnpj(req, res) {
-  const token = req.headers["x-licenca-token"];
-  const licenca = await validarTokenLicenca(token);
-  if (!licenca) {
-    return res.status(401).json({ erro: "Token de licença inválido ou expirado" });
-  }
+  const licenca = await licencaDoAgente(req, res);
+  if (!licenca) return;
 
   const digitos = soDigitos(req.query.cnpj);
   if (digitos.length !== 14) {

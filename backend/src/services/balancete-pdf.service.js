@@ -1,4 +1,5 @@
-import { documentoParaBuffer, desenharTabela, formatarDataHora, formatarMoeda } from "./conciliacao-relatorio.service.js";
+import { mascararCnpj } from "../utils/comum.util.js";
+import { documentoParaBuffer, desenharTabela, formatarDataHora, formatarMoeda } from "../utils/pdf.util.js";
 
 // Saldo com a natureza no padrão contábil: D (devedor) ou C (credor).
 export function formatarSaldo(valor) {
@@ -20,7 +21,7 @@ export function gerarBalancetePDF({ cliente, ano, mes, percentual, geradoEm, lin
 
     doc.font("Helvetica-Bold").fontSize(12).text("BALANCETE DE VERIFICAÇÃO", x0, y, { width: larguraUtil, align: "center" });
     y += 22;
-    doc.fontSize(10).text(`${cliente.nome}${cliente.cnpj ? `  -  CNPJ ${cliente.cnpj}` : ""}`, x0, y, { width: larguraUtil });
+    doc.fontSize(10).text(`${cliente.nome}${cliente.cnpj ? `  -  CNPJ ${mascararCnpj(cliente.cnpj)}` : ""}`, x0, y, { width: larguraUtil });
     y += 16;
     doc.font("Helvetica").fontSize(8).text(
       `Competência ${String(mes).padStart(2, "0")}/${ano}   Gerado em ${formatarDataHora(geradoEm)}   * variação acima de ${percentual}% sobre o mês anterior`,

@@ -48,22 +48,13 @@ import {
   validarCpf,
   validarDataCivil,
 } from '../../../../lib/esocial-tabelas';
+import { obterMensagemErro } from '../../../../lib/erros';
+import { normalizarLista, obterIdCliente, obterNomeCliente } from '../../../../lib/respostas';
+import { formatarDataHora } from '../../../../lib/formatadores';
+import Spinner from '../../../../components/ui/Spinner';
 
 const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
 const TIPO_REFERENCIA = 'S-2200';
-
-// ---------------------------------------------------------------------------
-// Helpers (mesmo vocabulário de fiscal/apuracao/page.jsx)
-// ---------------------------------------------------------------------------
-
-function obterMensagemErro(error, fallback = 'Não foi possível processar a solicitação.') {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
-}
 
 function obterCodigoErro(error) {
   return error?.response?.data?.codigo || null;
@@ -72,34 +63,6 @@ function obterCodigoErro(error) {
 function obterCamposFaltando(error) {
   const campos = error?.response?.data?.camposFaltando;
   return Array.isArray(campos) ? campos : [];
-}
-
-function normalizarClientes(payload) {
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload?.data)) return payload.data;
-  if (Array.isArray(payload?.items)) return payload.items;
-  if (Array.isArray(payload?.clientes)) return payload.clientes;
-  return [];
-}
-
-function normalizarLista(payload) {
-  if (Array.isArray(payload)) return payload;
-  return Array.isArray(payload?.data) ? payload.data : [];
-}
-
-function obterIdCliente(cliente) {
-  return cliente?.id || cliente?.cliente_id || cliente?.clienteId || '';
-}
-
-function obterNomeCliente(cliente) {
-  return cliente?.nome || cliente?.razao_social || cliente?.email || obterIdCliente(cliente);
-}
-
-function formatarDataHora(valor) {
-  if (!valor) return '-';
-  const data = new Date(valor);
-  if (Number.isNaN(data.getTime())) return String(valor);
-  return data.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 }
 
 // Skeleton do formulário — o shape aninhado é o que gerarXmlS2200(funcionario,
@@ -533,15 +496,6 @@ function Fieldset({ titulo, descricao, children }) {
   );
 }
 
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
-    />
-  );
-}
-
 function StatusBadge({ status }) {
   const meta = STATUS_EVENTO_META[status] || STATUS_EVENTO_META.rascunho;
   return (
@@ -607,7 +561,7 @@ export default function EsocialPage() {
     setErroClientes('');
     try {
       const data = await listarClientes();
-      setClientes(normalizarClientes(data));
+      setClientes(normalizarLista(data, 'clientes'));
     } catch (error) {
       setErroClientes(obterMensagemErro(error, 'Não foi possível carregar os clientes.'));
     } finally {
@@ -1540,7 +1494,7 @@ function PassoFormulario({
           disabled={isSubmetendo}
           className="inline-flex items-center gap-2 rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isSubmetendo ? <Spinner /> : null}
+          {isSubmetendo ? <Spinner cor="claro" /> : null}
           {isSubmetendo ? 'Gerando XML...' : 'Revisar'}
         </button>
         {listaErros.length > 0 ? (
@@ -1667,7 +1621,7 @@ function PassoRevisao({
             disabled={isAprovando}
             className="inline-flex items-center gap-2 rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isAprovando ? <Spinner /> : null}
+            {isAprovando ? <Spinner cor="claro" /> : null}
             {isAprovando ? 'Aprovando...' : 'Aprovar'}
           </button>
         ) : (
@@ -1677,7 +1631,7 @@ function PassoRevisao({
             disabled={isBaixando}
             className="inline-flex items-center gap-2 rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isBaixando ? <Spinner /> : null}
+            {isBaixando ? <Spinner cor="claro" /> : null}
             {isBaixando ? 'Baixando...' : 'Baixar XML'}
           </button>
         )}

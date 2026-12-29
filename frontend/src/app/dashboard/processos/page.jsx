@@ -11,35 +11,10 @@ import {
   expirarExecucaoEtapa,
   listar,
 } from '../../../services/processos.service';
-
-function obterMensagemErro(error, fallback = 'Não foi possível processar sua solicitação.') {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
-}
-
-function normalizarProcessos(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
-
-  if (Array.isArray(payload?.items)) {
-    return payload.items;
-  }
-
-  if (Array.isArray(payload?.processos)) {
-    return payload.processos;
-  }
-
-  return [];
-}
+import { obterMensagemErro } from '../../../lib/erros';
+import { obterMesAtual } from '../../../lib/formatadores';
+import { normalizarLista } from '../../../lib/respostas';
+import Spinner from '../../../components/ui/Spinner';
 
 function obterIdProcesso(processo) {
   return processo?.id || processo?.processo_id || processo?.processoId || null;
@@ -513,11 +488,6 @@ function classeBadgeStatus(status) {
   return 'bg-amber-100 text-amber-800';
 }
 
-function obterMesAtual() {
-  const hoje = new Date();
-  return `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`;
-}
-
 // Folha é um processo por cliente e mês: sem o mês no título, todos viram "Processo N".
 function tituloFolhaDoMes(processo) {
   const [ano, mes] = String(processo?.mes_referencia || '').slice(0, 7).split('-');
@@ -688,15 +658,6 @@ const TIPOS_PADRAO = [
   'trabalhista',
   'abertura_empresa',
 ];
-
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-700"
-    />
-  );
-}
 
 function FormularioContratoSocial({
   idBase,
@@ -1128,7 +1089,7 @@ export default function ProcessosPage() {
           ...(filtroTipo ? { tipo: filtroTipo } : {}),
         });
 
-        const processosNormalizados = normalizarProcessos(data);
+        const processosNormalizados = normalizarLista(data, 'processos');
 
         if (idRequisicao !== ultimaRequisicaoProcessosRef.current) {
           return null;

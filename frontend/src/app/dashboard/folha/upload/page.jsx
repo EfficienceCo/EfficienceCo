@@ -10,6 +10,11 @@ import {
   listarProcessamentosFolha,
   uploadFolha,
 } from '../../../../services/folha.service';
+import { formatarDataHora, obterMesAtual } from '../../../../lib/formatadores';
+import { obterMensagemErro } from '../../../../lib/erros';
+import { normalizarLista, obterIdCliente, obterNomeCliente } from '../../../../lib/respostas';
+import { IconBase, StatusIcon, UploadIcon } from '../../../../components/icons/AutomacaoIcons';
+import Spinner from '../../../../components/ui/Spinner';
 
 const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
 const REGEX_MES_REFERENCIA = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -26,58 +31,9 @@ const BUTTON_SECONDARY_CLASSES =
 const TAMANHO_MAXIMO_ARQUIVO_BYTES = 10 * 1024 * 1024;
 const MENSAGEM_ARQUIVO_MUITO_GRANDE = 'Planilha excede o tamanho máximo permitido (10MB).';
 
-function obterMesAtual() {
-  const hoje = new Date();
-  const ano = hoje.getFullYear();
-  const mes = String(hoje.getMonth() + 1).padStart(2, '0');
-  return `${ano}-${mes}`;
-}
-
-// Sem resposta do servidor o axios devolve texto cru em inglês ("Network Error"); resposta
-// sem mensagem ("Request failed with status code 500") também. Nos dois casos a tela fala português.
-function obterMensagemErro(error, fallback = 'Não foi possível enviar a planilha.') {
-  const semResposta =
-    !error?.response &&
-    (Boolean(error?.request) || error?.code === 'ERR_NETWORK' || error?.code === 'ECONNABORTED');
-
-  if (semResposta) {
-    return 'Não foi possível falar com o servidor. Verifique sua conexão e tente novamente.';
-  }
-
-  return error?.response?.data?.erro || error?.response?.data?.message || fallback;
-}
-
 function extrairColunasFaltando(error) {
   const faltando = error?.response?.data?.faltando;
   return Array.isArray(faltando) ? faltando.filter(Boolean) : [];
-}
-
-function normalizarClientes(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
-
-  if (Array.isArray(payload?.items)) {
-    return payload.items;
-  }
-
-  if (Array.isArray(payload?.clientes)) {
-    return payload.clientes;
-  }
-
-  return [];
-}
-
-function obterIdCliente(cliente) {
-  return cliente?.id || cliente?.cliente_id || cliente?.clienteId || '';
-}
-
-function obterNomeCliente(cliente) {
-  return cliente?.nome || cliente?.razao_social || cliente?.email || obterIdCliente(cliente);
 }
 
 function formatarTamanhoArquivo(bytes) {
@@ -101,48 +57,14 @@ function arquivoEhXlsx(arquivo) {
   return REGEX_ARQUIVO_XLSX.test(arquivo.name || '');
 }
 
-function formatarDataHora(valor) {
-  const data = new Date(valor);
-
-  return Number.isNaN(data.getTime())
-    ? ''
-    : new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(data);
-}
-
 function formatarCompetencia(mesReferencia) {
   const [ano, mes] = String(mesReferencia).split('-');
   return `${mes}/${ano}`;
 }
 
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-sky-600"
-    />
-  );
-}
-
-function IconBase({ children }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-4 w-4 shrink-0"
-    >
-      {children}
-    </svg>
-  );
-}
-
 function DownloadIcon() {
   return (
-    <IconBase>
+    <IconBase className="h-4 w-4">
       <path d="M12 4v10" />
       <path d="m8 10 4 4 4-4" />
       <path d="M5 20h14" />
@@ -150,19 +72,9 @@ function DownloadIcon() {
   );
 }
 
-function UploadIcon() {
-  return (
-    <IconBase>
-      <path d="M12 20V10" />
-      <path d="m8 14 4-4 4 4" />
-      <path d="M5 4h14" />
-    </IconBase>
-  );
-}
-
 function FileIcon() {
   return (
-    <IconBase>
+    <IconBase className="h-4 w-4">
       <path d="M7 3.5h7l3.5 3.5v13.5H7z" />
       <path d="M14 3.5V7h3.5" />
       <path d="M9.5 12h5" />
@@ -173,7 +85,7 @@ function FileIcon() {
 
 function CheckIcon() {
   return (
-    <IconBase>
+    <IconBase className="h-4 w-4">
       <path d="m5 12 4 4L19 6" />
     </IconBase>
   );
@@ -181,21 +93,10 @@ function CheckIcon() {
 
 function AlertIcon() {
   return (
-    <IconBase>
+    <IconBase className="h-4 w-4">
       <path d="M12 8v5" />
       <path d="M12 17h.01" />
       <path d="M10.3 4.5 2.8 17.4A2 2 0 0 0 4.5 20h15a2 2 0 0 0 1.7-2.6L13.7 4.5a2 2 0 0 0-3.4 0Z" />
-    </IconBase>
-  );
-}
-
-function StatusIcon() {
-  return (
-    <IconBase>
-      <path d="M5 6.5h9" />
-      <path d="M5 11.5h6" />
-      <path d="M5 16.5h5" />
-      <path d="m14 16.4 1.8 1.8 3.7-4.2" />
     </IconBase>
   );
 }
@@ -229,7 +130,7 @@ export default function UploadFolhaPage() {
 
     try {
       const data = await listarClientes();
-      setClientes(normalizarClientes(data));
+      setClientes(normalizarLista(data, 'clientes'));
     } catch (error) {
       setErroClientes(obterMensagemErro(error, 'Não foi possível carregar os clientes.'));
     } finally {
@@ -413,7 +314,7 @@ export default function UploadFolhaPage() {
     } catch (error) {
       const faltando = extrairColunasFaltando(error);
       setColunasFaltando(faltando);
-      setErroUpload(obterMensagemErro(error));
+      setErroUpload(obterMensagemErro(error, 'Não foi possível enviar a planilha.'));
     } finally {
       setIsUploading(false);
     }
@@ -452,7 +353,7 @@ export default function UploadFolhaPage() {
             href="/dashboard/folha/status"
             className={BUTTON_SECONDARY_CLASSES}
           >
-            <StatusIcon />
+            <StatusIcon className="h-4 w-4" />
             Status da folha
           </Link>
 
@@ -462,7 +363,7 @@ export default function UploadFolhaPage() {
             disabled={isBaixandoTemplate}
             className={BUTTON_SECONDARY_CLASSES}
           >
-            {isBaixandoTemplate ? <Spinner /> : <DownloadIcon />}
+            {isBaixandoTemplate ? <Spinner cor="azul" /> : <DownloadIcon />}
             {isBaixandoTemplate ? 'Baixando...' : 'Baixar planilha modelo'}
           </button>
         </div>
@@ -623,7 +524,7 @@ export default function UploadFolhaPage() {
               disabled={bloquearEnvio}
               className={BUTTON_PRIMARY_CLASSES}
             >
-              {isUploading ? <Spinner /> : <UploadIcon />}
+              {isUploading ? <Spinner cor="azul" /> : <UploadIcon className="h-4 w-4" />}
               {isUploading ? 'Enviando...' : 'Enviar planilha'}
             </button>
           </footer>

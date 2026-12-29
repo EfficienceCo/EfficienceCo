@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { getStatusLicencaClienteLogado } from '../../services/licencas.service';
+import { formatarData, lerDataLocal } from '../../lib/formatadores';
 
 const DIAS_AVISO_VENCIMENTO = 7;
 const UM_DIA_EM_MS = 24 * 60 * 60 * 1000;
@@ -30,23 +31,6 @@ const LINK_STYLES = {
     'whitespace-nowrap rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100',
 };
 
-function obterDataValidade(data) {
-  if (!data) {
-    return null;
-  }
-
-  if (typeof data === 'string') {
-    const matchDataIso = data.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (matchDataIso) {
-      const [, ano, mes, dia] = matchDataIso;
-      return new Date(Number(ano), Number(mes) - 1, Number(dia));
-    }
-  }
-
-  const valor = new Date(data);
-  return Number.isNaN(valor.getTime()) ? null : valor;
-}
-
 function inicioDoDia(data) {
   return new Date(data.getFullYear(), data.getMonth(), data.getDate());
 }
@@ -60,15 +44,6 @@ function calcularDiasAteVencimento(dataValidade) {
   const validade = inicioDoDia(dataValidade);
 
   return Math.round((validade.getTime() - hoje.getTime()) / UM_DIA_EM_MS);
-}
-
-function formatarData(data) {
-  const valor = obterDataValidade(data);
-  if (!valor) {
-    return 'Data inválida';
-  }
-
-  return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(valor);
 }
 
 function formatarErro(error) {
@@ -179,7 +154,7 @@ export default function StatusLicenca({ detalhesHref = '/admin/licencas' }) {
     return null;
   }
 
-  const dataValidade = obterDataValidade(statusLicenca.validade);
+  const dataValidade = lerDataLocal(statusLicenca.validade);
   const diasAteVencimento = calcularDiasAteVencimento(dataValidade);
   const statusEfetivo = obterStatusEfetivo(statusLicenca, diasAteVencimento);
   const estaAtiva = licencaEstaAtiva(statusLicenca, statusEfetivo);
@@ -192,7 +167,7 @@ export default function StatusLicenca({ detalhesHref = '/admin/licencas' }) {
   }
 
   if (estaAtiva && typeof diasAteVencimento === 'number' && diasAteVencimento >= 0) {
-    const dataFormatada = formatarData(statusLicenca.validade);
+    const dataFormatada = formatarData(statusLicenca.validade, 'Data inválida');
 
     return (
       <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
@@ -221,7 +196,7 @@ export default function StatusLicenca({ detalhesHref = '/admin/licencas' }) {
   const badgeLabel = STATUS_LABELS[statusEfetivo] || 'Desconhecido';
   const isExpired = statusEfetivo === 'expired';
   const isUnlicensed = statusEfetivo === 'unlicensed';
-  const dataFormatada = statusLicenca.validade ? formatarData(statusLicenca.validade) : '';
+  const dataFormatada = statusLicenca.validade ? formatarData(statusLicenca.validade, 'Data inválida') : '';
   const titulo = isExpired
     ? 'Licença expirada'
     : isUnlicensed

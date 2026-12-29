@@ -1,11 +1,4 @@
-// Aceita apenas string inteira completa dentro da faixa — Number.parseInt
-// sozinho aceitaria "7abc"/"7.9"/"2026xyz" (para no primeiro caractere
-// inválido em vez de rejeitar), então usa Number() pra exigir a string
-// inteira numérica antes de checar o intervalo.
-function paraInteiroValido(valor, minimo, maximo) {
-  const numero = Number(valor);
-  return Number.isInteger(numero) && numero >= minimo && numero <= maximo ? numero : null;
-}
+import { inteiroNaFaixa, valorInformado } from "./comum.util.js";
 
 // Último dia do mês (mes 1-12) no formato YYYY-MM-DD. Compartilhado entre
 // aplicarFiltroPeriodo e o cálculo da janela de RBT12/Fator R em
@@ -28,25 +21,13 @@ export function nomeMesAno(mes, ano) {
   return nome ? `${nome}/${ano}` : `${String(mes).padStart(2, "0")}/${ano}`;
 }
 
-// Data civil local YYYY-MM-DD — evita o salto de UTC de toISOString() à noite no BR.
-export function dataLocalISO(agora = new Date()) {
-  const ano = agora.getFullYear();
-  const mes = String(agora.getMonth() + 1).padStart(2, "0");
-  const dia = String(agora.getDate()).padStart(2, "0");
-  return `${ano}-${mes}-${dia}`;
-}
-
 // Mês YYYY-MM está fechado quando o calendário já passou do último dia dele.
-export function mesJaFechado(referenciaAnoMes, hojeISO = dataLocalISO()) {
+export function mesJaFechado(referenciaAnoMes, hojeISO = hojeNoBrasil()) {
   if (typeof referenciaAnoMes !== "string" || !/^\d{4}-\d{2}$/.test(referenciaAnoMes)) {
     return false;
   }
   const [ano, mes] = referenciaAnoMes.split("-").map(Number);
   return hojeISO > ultimoDiaDoMes(ano, mes);
-}
-
-function valorInformado(valor) {
-  return valor !== undefined && valor !== null && String(valor).trim() !== "";
 }
 
 // Contrato da query de período (BUG-NFE-10 / #570):
@@ -63,7 +44,7 @@ function valorInformado(valor) {
 // lançamentos usam o contrato completo de erroPeriodoConsulta (mês exige ano).
 export function lerMesConsulta(mes) {
   if (!valorInformado(mes)) return null;
-  const numero = paraInteiroValido(mes, 1, 12);
+  const numero = inteiroNaFaixa(mes, 1, 12);
   if (numero === null) return { erro: "mes deve ser um inteiro entre 1 e 12" };
   return { numero };
 }
@@ -75,7 +56,7 @@ export function erroPeriodoConsulta(mes, ano) {
 
   const mesLido = lerMesConsulta(mes);
   if (mesLido?.erro) return mesLido.erro;
-  if (anoInformado && paraInteiroValido(ano, 1000, 9999) === null) {
+  if (anoInformado && inteiroNaFaixa(ano, 1000, 9999) === null) {
     return "ano deve ser um inteiro entre 1000 e 9999";
   }
   if (mesInformado && !anoInformado) {
@@ -91,8 +72,8 @@ export function erroPeriodoConsulta(mes, ano) {
 // em vez de derrubar o request — parseInt(NaN) em Date().toISOString() lança
 // RangeError não capturado pelo handler. Na borda HTTP use erroPeriodoConsulta.
 export function aplicarFiltroPeriodo(query, campo, mes, ano) {
-  const mesNumero = paraInteiroValido(mes, 1, 12);
-  const anoNumero = paraInteiroValido(ano, 1000, 9999);
+  const mesNumero = inteiroNaFaixa(mes, 1, 12);
+  const anoNumero = inteiroNaFaixa(ano, 1000, 9999);
 
   if (mesNumero && anoNumero) {
     const mesFormatado = String(mesNumero).padStart(2, "0");
@@ -121,6 +102,13 @@ const formatadorBrasil = new Intl.DateTimeFormat("en-CA", {
 
 export function hojeNoBrasil(agora = new Date()) {
   return formatadorBrasil.format(agora);
+}
+
+// Soma dias a uma data YYYY-MM-DD, sem passar por fuso nenhum.
+export function somarDiasISO(dataISO, dias) {
+  const data = new Date(`${dataISO}T00:00:00Z`);
+  data.setUTCDate(data.getUTCDate() + dias);
+  return data.toISOString().slice(0, 10);
 }
 
 // Última competência (mês/ano) já encerrada no fuso de Brasília. A apuração do

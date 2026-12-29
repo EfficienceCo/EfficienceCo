@@ -3,37 +3,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { listar, marcarLida } from '../services/notificacoes.service';
 import { useAuth } from './AuthContext';
+import { obterMensagemErro } from '../lib/erros';
+import { normalizarLista } from '../lib/respostas';
 
 const NotificacoesContext = createContext(null);
-
-function obterMensagemErro(error, fallback) {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
-}
-
-function normalizarNotificacoes(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
-
-  if (Array.isArray(payload?.items)) {
-    return payload.items;
-  }
-
-  if (Array.isArray(payload?.notificacoes)) {
-    return payload.notificacoes;
-  }
-
-  return [];
-}
 
 export function obterDataNotificacao(notificacao) {
   return (
@@ -113,7 +86,7 @@ export function NotificacoesProvider({ children }) {
 
     try {
       const payload = await listar();
-      setNotificacoes(ordenarPorMaisRecente(normalizarNotificacoes(payload)));
+      setNotificacoes(ordenarPorMaisRecente(normalizarLista(payload, 'notificacoes')));
     } catch (error) {
       setErro(obterMensagemErro(error, 'Não foi possível carregar as notificações.'));
     } finally {

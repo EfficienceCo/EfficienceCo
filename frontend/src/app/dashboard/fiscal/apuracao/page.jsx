@@ -19,6 +19,9 @@ import {
   obterMensagemErro,
   textoPendenciaFolha,
 } from './mensagens-apuracao';
+import { normalizarLista, obterIdCliente, obterNomeCliente } from '../../../../lib/respostas';
+import { formatarDataHora, formatarValor } from '../../../../lib/formatadores';
+import Spinner from '../../../../components/ui/Spinner';
 
 const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
 const REGIME_SIMPLES_NACIONAL = 'simples_nacional';
@@ -44,42 +47,6 @@ function obterNomeAprovador(apuracao, user) {
   return apuracao?.aprovado_por;
 }
 
-function normalizarClientes(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
-
-  if (Array.isArray(payload?.items)) {
-    return payload.items;
-  }
-
-  if (Array.isArray(payload?.clientes)) {
-    return payload.clientes;
-  }
-
-  return [];
-}
-
-function normalizarApuracoes(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  return Array.isArray(payload?.data) ? payload.data : [];
-}
-
-function obterIdCliente(cliente) {
-  return cliente?.id || cliente?.cliente_id || cliente?.clienteId || '';
-}
-
-function obterNomeCliente(cliente) {
-  return cliente?.nome || cliente?.razao_social || cliente?.email || obterIdCliente(cliente);
-}
-
 // A apuração só roda sobre competência fechada (#497): o backend recusa mês
 // corrente ou futuro com 422 COMPETENCIA_NAO_FECHADA, porque a receita do mês e
 // a janela de RBT12 de um período em aberto somam meses incompletos e o DAS sai
@@ -100,16 +67,6 @@ function obterAnosDisponiveis({ ano }) {
   }
 
   return anos;
-}
-
-function formatarValor(valor) {
-  const numero = Number(valor);
-
-  if (!Number.isFinite(numero)) {
-    return '-';
-  }
-
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(numero);
 }
 
 function formatarValorInput(valor) {
@@ -143,20 +100,6 @@ function formatarPercentualPreciso(valor) {
   })}%`;
 }
 
-function formatarDataHora(data) {
-  if (!data) {
-    return '-';
-  }
-
-  const valor = new Date(data);
-
-  if (Number.isNaN(valor.getTime())) {
-    return '-';
-  }
-
-  return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(valor);
-}
-
 function formatarReferencia(item) {
   const mesReferencia = Number(item?.mes);
   const anoReferencia = Number(item?.ano);
@@ -180,15 +123,6 @@ function identificarNota(nota) {
   }
 
   return nota?.id ? `NF-e ${nota.id}` : 'NF-e sem chave';
-}
-
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-700"
-    />
-  );
 }
 
 const ICONES_ERRO = {
@@ -330,7 +264,7 @@ export default function ApuracoesPage() {
 
     try {
       const data = await listarClientes();
-      setClientes(normalizarClientes(data));
+      setClientes(normalizarLista(data, 'clientes'));
     } catch (error) {
       setErroClientes(obterMensagemErro(error, 'Não foi possível carregar os clientes.'));
     } finally {
@@ -421,7 +355,7 @@ export default function ApuracoesPage() {
 
     try {
       const buscarExistente = async () => {
-        const lista = normalizarApuracoes(
+        const lista = normalizarLista(
           await listarApuracoes({ clienteId: clienteIdEfetivo, mes, ano }),
         );
         const existente = lista.find((item) => item.regime === REGIME_SIMPLES_NACIONAL);

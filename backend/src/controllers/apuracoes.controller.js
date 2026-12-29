@@ -1,11 +1,10 @@
 import supabase from "../config/database.js";
 import { isDeepStrictEqual } from "node:util";
-import { PERFIS } from "../config/perfis.js";
-import { validarTokenLicenca } from "../services/licenca.service.js";
+import { pertenceAoCliente, resolverClienteId } from "../middlewares/permissao.middleware.js";
+import { licencaDoAgente } from "../middlewares/licenca-agente.middleware.js";
 import { calcularSimplesNacional } from "../utils/simples-nacional.util.js";
 import {
   competenciaEstaFechada,
-  dataLocalISO,
   hojeNoBrasil,
   mesJaFechado,
   ultimaCompetenciaFechada,
@@ -13,7 +12,8 @@ import {
 } from "../utils/periodo.util.js";
 import { validarHistoricoReceita } from "../utils/regime-tributario.util.js";
 import { ehUuid } from "../utils/uuid.util.js";
-import { arredondar, chaveMes, inteiroEstrito, numeroNaoNegativo } from "../utils/comum.util.js";
+import { buscarTodasAsLinhas } from "../utils/paginacao.util.js";
+import { arredondar, chaveMes, inteiroEstrito, numeroNaoNegativo, VALOR_MAXIMO } from "../utils/comum.util.js";
 
 const REGIMES_SUPORTADOS = new Set(["simples_nacional"]);
 const FOLHA_STATUS = {
@@ -25,23 +25,9 @@ const FOLHA_STATUS = {
 // resposta ilimitada quando pendências de folha se acumulam para um cliente.
 const LIMITE_APURACOES_POR_POLLING = 50;
 const ANO_MAXIMO = 2147483647;
-const VALOR_MAXIMO = 9999999999999.99; // NUMERIC(15,2)
-
-// PostgREST limits each response to 1,000 rows. Stable ordering and fresh
-// builders on each page keep the fiscal bases and their audit complete.
-async function coletarPaginas(criarConsulta) {
-  const linhas = [];
-  const tamanho = 1000;
-  for (let inicio = 0; ; inicio += tamanho) {
-    const { data, error } = await criarConsulta().range(inicio, inicio + tamanho - 1);
-    if (error) return { data: null, error };
-    linhas.push(...(data || []));
-    if ((data || []).length < tamanho) return { data: linhas, error: null };
-  }
-}
 
 function coletarNotas(clienteId, inicio, fim) {
-  return coletarPaginas(() => supabase.from("lancamentos_fiscais")
+  return buscarTodasAsLinhas(() => supabase.from("lancamentos_fiscais")
     .select("id, chave_nfe, tipo, valor_total, data_emissao, status, cancelado_em, motivo_cancelamento, protocolo_cancelamento")
     .eq("cliente_id", clienteId).gte("data_emissao", inicio).lte("data_emissao", fim)
     .order("id"));
@@ -77,23 +63,6 @@ function reconstruirCalculo(apuracao) {
 function resolverFolhaStatus(anexoOriginal, pendenteFolha) {
   if (anexoOriginal !== "V") return null;
   return pendenteFolha ? FOLHA_STATUS.PENDENTE : FOLHA_STATUS.VERIFICADO;
-}
-
-// GET usa clienteId (camelCase) — mesmo padrão do dashboard em lancamentos-fiscais.controller.js.
-function resolverClienteIdQuery(req) {
-  if (req.usuario?.perfil === PERFIS.ADMIN_EFFICIENCE) {
-    return req.query.clienteId;
-  }
-  return req.usuario?.cliente_id;
-}
-
-// POST vem do dashboard (JWT), não do agente — payload usa clienteId (camelCase),
-// espelhando a query string dos outros endpoints deste controller.
-function resolverClienteIdBody(req) {
-  if (req.usuario?.perfil === PERFIS.ADMIN_EFFICIENCE) {
-    return req.body.clienteId;
-  }
-  return req.usuario?.cliente_id;
 }
 
 // A RBT12 e a FS12 usam os 12 meses ANTERIORES ao período de apuração. Para
@@ -218,7 +187,7 @@ export function montarBasesCalculo({
   mes,
   ano,
   dataInicioAtividade = null,
-  hojeISO = dataLocalISO(),
+  hojeISO = hojeNoBrasil(),
 }) {
   const inicioAtividade = referenciaInicioAtividade(dataInicioAtividade);
   if (inicioAtividade.erro) return { erro: inicioAtividade.erro };
@@ -471,7 +440,7 @@ async function carregarFolha(clienteId, janelas) {
   const meses = new Set(janelas.flatMap((janela) => [...janela]));
   const referencias = [...meses].sort();
   const [anoFim, mesFim] = referencias.at(-1).split("-").map(Number);
-  const { data: processamentos, error: erroProcessamentos } = await coletarPaginas(() => supabase
+  const { data: processamentos, error: erroProcessamentos } = await buscarTodasAsLinhas(() => supabase
     .from("processamentos_folha")
     .select("id, mes_referencia, criado_em, status")
     .eq("cliente_id", clienteId)
@@ -491,7 +460,7 @@ async function carregarFolha(clienteId, janelas) {
     return daJanela.every((p) => (p.status ?? "concluido") === "concluido") ? daJanela.map((p) => p.id) : [];
   }))];
   if (!ids.length) return carga;
-  const { data: linhas, error: erroCalculos } = await coletarPaginas(() => supabase.from("folha_calculos")
+  const { data: linhas, error: erroCalculos } = await buscarTodasAsLinhas(() => supabase.from("folha_calculos")
     .select("processamento_id, base_calculo, fgts").in("processamento_id", ids).order("id"));
 
   if (erroCalculos) {
@@ -793,7 +762,7 @@ async function prepararAtualizacaoFolha(apuracao, cliente, folha, estado) {
 // Fechamento do fluxo assíncrono DAS-3: vale também quando o processamento
 // termina depois do relatório do agente. Nunca modifica apuração aprovada.
 export async function atualizarApuracoesAposFolha(clienteId, mesReferencia) {
-  const { data: apuracoes, error } = await coletarPaginas(() => supabase.from("apuracoes")
+  const { data: apuracoes, error } = await buscarTodasAsLinhas(() => supabase.from("apuracoes")
     .select("*").eq("cliente_id", clienteId).eq("status", "rascunho")
     .not("fator_r", "is", null).order("id"));
   if (error) throw new Error(error.message);
@@ -835,7 +804,7 @@ async function reconciliarApuracao(inicial, cliente) {
 }
 
 export async function dispararApuracao(req, res) {
-  const clienteId = resolverClienteIdBody(req);
+  const clienteId = resolverClienteId(req);
   if (!clienteId) {
     return res.status(400).json({ erro: "clienteId é obrigatório" });
   }
@@ -1008,7 +977,7 @@ export async function dispararApuracao(req, res) {
 }
 
 export async function listarApuracoes(req, res) {
-  const clienteId = resolverClienteIdQuery(req);
+  const clienteId = resolverClienteId(req);
 
   if (!clienteId) {
     return res.status(400).json({ erro: "clienteId é obrigatório" });
@@ -1075,7 +1044,7 @@ export async function detalharApuracao(req, res) {
   }
 
   // Nunca revelar que o registro existe quando pertence a outro cliente — 404, não 403.
-  if (!data || (req.usuario?.perfil !== PERFIS.ADMIN_EFFICIENCE && data.cliente_id !== req.usuario?.cliente_id)) {
+  if (!pertenceAoCliente(req, data)) {
     return res.status(404).json({ erro: "Apuração não encontrada" });
   }
 
@@ -1169,7 +1138,7 @@ export async function editarApuracao(req, res) {
     return res.status(500).json({ erro: "Erro ao buscar apuração" });
   }
 
-  if (!apuracao || (req.usuario?.perfil !== PERFIS.ADMIN_EFFICIENCE && apuracao.cliente_id !== req.usuario?.cliente_id)) {
+  if (!pertenceAoCliente(req, apuracao)) {
     return res.status(404).json({ erro: "Apuração não encontrada" });
   }
 
@@ -1239,7 +1208,7 @@ export async function aprovarApuracao(req, res) {
     return res.status(500).json({ erro: "Erro ao buscar apuração" });
   }
 
-  if (!apuracao || (req.usuario?.perfil !== PERFIS.ADMIN_EFFICIENCE && apuracao.cliente_id !== req.usuario?.cliente_id)) {
+  if (!pertenceAoCliente(req, apuracao)) {
     return res.status(404).json({ erro: "Apuração não encontrada" });
   }
 
@@ -1323,7 +1292,7 @@ export async function excluirApuracao(req, res) {
     return res.status(500).json({ erro: "Erro ao buscar apuração" });
   }
 
-  if (!apuracao || (req.usuario?.perfil !== PERFIS.ADMIN_EFFICIENCE && apuracao.cliente_id !== req.usuario?.cliente_id)) {
+  if (!pertenceAoCliente(req, apuracao)) {
     return res.status(404).json({ erro: "Apuração não encontrada" });
   }
 
@@ -1378,7 +1347,7 @@ export async function recalcularApuracao(req, res) {
     return res.status(500).json({ erro: "Erro ao buscar apuração" });
   }
 
-  if (!apuracao || (req.usuario?.perfil !== PERFIS.ADMIN_EFFICIENCE && apuracao.cliente_id !== req.usuario?.cliente_id)) {
+  if (!pertenceAoCliente(req, apuracao)) {
     return res.status(404).json({ erro: "Apuração não encontrada" });
   }
 
@@ -1557,12 +1526,8 @@ export async function recalcularApuracao(req, res) {
 // nomeEmpresa vai junto porque o agente localiza a pasta pelo nome da empresa,
 // nunca pelo UUID de clienteId (mesmo padrão de estrutura_pastas.py).
 export async function listarFolhaPendente(req, res) {
-  const token = req.headers["x-licenca-token"];
-  const licenca = await validarTokenLicenca(token);
-
-  if (!licenca) {
-    return res.status(401).json({ erro: "Token de licença inválido ou expirado" });
-  }
+  const licenca = await licencaDoAgente(req, res);
+  if (!licenca) return;
 
   // DAS-3 (causa 4): fica fora da fila a folha que o backend já recebeu e
   // ainda processa (ou deu erro). O agente não move as planilhas e as
@@ -1570,7 +1535,7 @@ export async function listarFolhaPendente(req, res) {
   // tentativa. O folha_status gravado só faz a pré-seleção: quem decide é a
   // folha viva, pela regra que grava o estado (avaliarEstadoFolha). Como
   // linhas saem depois da consulta, o limite vale para a fila, não para ela.
-  const { data: candidatas, error } = await coletarPaginas(() => supabase
+  const { data: candidatas, error } = await buscarTodasAsLinhas(() => supabase
     .from("apuracoes")
     .select("id, cliente_id, periodo_mes, periodo_ano, status, fator_r, dados_folha, atualizado_em")
     .eq("cliente_id", licenca.cliente_id)
@@ -1650,12 +1615,8 @@ export async function registrarResultadoFolha(req, res) {
 }
 
 async function registrarResultadoFolhaTentativa(req, res, tentativa) {
-  const token = req.headers["x-licenca-token"];
-  const licenca = await validarTokenLicenca(token);
-
-  if (!licenca) {
-    return res.status(401).json({ erro: "Token de licença inválido ou expirado" });
-  }
+  const licenca = await licencaDoAgente(req, res);
+  if (!licenca) return;
 
   const { id } = req.params;
 

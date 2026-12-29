@@ -8,7 +8,7 @@ import useModalAcessivel from '../../../../hooks/useModalAcessivel';
 import { rotuloBancoConta } from '../../../../utils/bancoConta';
 import ErroComRetentativa from '../../../../components/ui/ErroComRetentativa';
 import TextoExpansivel from '../../../../components/ui/TextoExpansivel';
-import { obterMensagemErro } from '../../contabil/conciliacao/mensagens-conciliacao';
+import { obterMensagemErro } from '../../../../lib/erros';
 import {
   buscarConciliacao,
   concluirConciliacao,
@@ -16,6 +16,9 @@ import {
   downloadRelatorio,
   rejeitarPar,
 } from '../../../../services/conciliacao.service';
+import { formatarData, formatarValor } from '../../../../lib/formatadores';
+import { IconBase } from '../../../../components/icons/AutomacaoIcons';
+import Spinner from '../../../../components/ui/Spinner';
 
 const MESES_LABEL = {
   1: 'Janeiro',
@@ -70,39 +73,6 @@ function plural(quantidade, singular, pluralTexto) {
   return `${quantidade} ${quantidade === 1 ? singular : pluralTexto}`;
 }
 
-function formatarData(data) {
-  if (!data) {
-    return '-';
-  }
-
-  const dataTexto = String(data).slice(0, 10);
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dataTexto);
-
-  if (!match) {
-    return '-';
-  }
-
-  const valor = new Date(
-    Number.parseInt(match[1], 10),
-    Number.parseInt(match[2], 10) - 1,
-    Number.parseInt(match[3], 10),
-  );
-
-  return Number.isNaN(valor.getTime())
-    ? '-'
-    : new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(valor);
-}
-
-function formatarValor(valor) {
-  const numero = Number(valor);
-
-  if (!Number.isFinite(numero)) {
-    return '-';
-  }
-
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(numero);
-}
-
 // valor do par prioriza a transação bancária — mesmo critério usado no relatório
 // PDF (conciliacoes.controller.js, gerarRelatorioConciliacao).
 function valorDoPar(par) {
@@ -141,15 +111,6 @@ function normalizarDetalhe(data) {
   };
 }
 
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-700"
-    />
-  );
-}
-
 // Botão com spinner fica sem nome para leitor de tela: o texto escondido diz o que acontece.
 function EmAcao() {
   return (
@@ -166,23 +127,6 @@ function Carregando({ texto = 'Carregando...' }) {
       <Spinner />
       <span>{texto}</span>
     </div>
-  );
-}
-
-function IconBase({ children, className = 'h-5 w-5' }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={`shrink-0 ${className}`}
-    >
-      {children}
-    </svg>
   );
 }
 

@@ -1,4 +1,4 @@
-function IconBase({ children, className = 'h-5 w-5' }) {
+export function IconBase({ children, className = 'h-5 w-5' }) {
   return (
     <svg
       aria-hidden="true"
@@ -256,6 +256,27 @@ export function FecharIcon(props) {
     <IconBase {...props}>
       <path d="M6 6l12 12" />
       <path d="M18 6 6 18" />
+    </IconBase>
+  );
+}
+
+export function UploadIcon(props) {
+  return (
+    <IconBase {...props}>
+      <path d="M12 20V10" />
+      <path d="m8 14 4-4 4 4" />
+      <path d="M5 4h14" />
+    </IconBase>
+  );
+}
+
+export function StatusIcon(props) {
+  return (
+    <IconBase {...props}>
+      <path d="M5 6.5h9" />
+      <path d="M5 11.5h6" />
+      <path d="M5 16.5h5" />
+      <path d="m14 16.4 1.8 1.8 3.7-4.2" />
     </IconBase>
   );
 }

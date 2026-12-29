@@ -5,17 +5,9 @@ import { useRouter } from 'next/navigation';
 import LogCard from '../../../components/dashboard/LogCard';
 import { useAuth } from '../../../context/AuthContext';
 import { listarEventos } from '../../../services/eventos.service';
+import { obterMensagemErro } from '../../../lib/erros';
 
 const LIMITE_PADRAO = 50;
-
-function obterMensagemErro(error) {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    'Não foi possível carregar os logs do agente.'
-  );
-}
 
 export default function Logs() {
   const router = useRouter();
@@ -33,7 +25,7 @@ export default function Logs() {
       const data = await listarEventos({ limit: LIMITE_PADRAO });
       setEventos(Array.isArray(data?.data) ? data.data : []);
     } catch (error) {
-      setErro(obterMensagemErro(error));
+      setErro(obterMensagemErro(error, 'Não foi possível carregar os logs do agente.'));
     } finally {
       setIsLoadingEventos(false);
     }

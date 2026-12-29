@@ -1,5 +1,5 @@
 import express from "express";
-import multer from "multer";
+import { receberArquivo } from "../middlewares/upload.middleware.js";
 import { exigirPerfil } from "../middlewares/permissao.middleware.js";
 import { validarUuidParams } from "../middlewares/uuid.middleware.js";
 import {
@@ -23,32 +23,13 @@ const validarIdEParId = validarUuidParams("id", "pareId");
 
 const LIMITE_OFX_MB = 10;
 
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: LIMITE_OFX_MB * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    if (/\.ofx$/i.test(file.originalname)) {
-      cb(null, true);
-    } else {
-      cb(new Error("Tipo de arquivo não permitido. Envie um arquivo .ofx."));
-    }
-  },
+const uploadExtrato = receberArquivo({
+  campo: "arquivo",
+  limiteBytes: LIMITE_OFX_MB * 1024 * 1024,
+  aceitar: (file) => /\.ofx$/i.test(file.originalname),
+  mensagemTipo: "Tipo de arquivo não permitido. Envie um arquivo .ofx.",
+  mensagemTamanho: `O arquivo excede o tamanho máximo permitido (${LIMITE_OFX_MB} MB).`,
 });
-
-const MENSAGENS_ERRO_MULTER = {
-  LIMIT_FILE_SIZE: `O arquivo excede o tamanho máximo permitido (${LIMITE_OFX_MB} MB).`,
-};
-
-function uploadExtrato(req, res, next) {
-  upload.single("arquivo")(req, res, (err) => {
-    if (err) {
-      const mensagem = MENSAGENS_ERRO_MULTER[err.code] || err.message;
-      const status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
-      return res.status(status).json({ erro: mensagem });
-    }
-    next();
-  });
-}
 
 router.post("/extrato", todos, uploadExtrato, criarConciliacaoExtrato);
 router.get("/extrato", todos, buscarExtratoAtual);

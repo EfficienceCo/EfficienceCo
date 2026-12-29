@@ -257,13 +257,9 @@ describe("DAS conferido — arredondamento do valor final (premissa half-up a co
   }
 
   // Meio centavo exato em decimal que o double representa ABAIXO (ex.: 34,25 × 0,06 =
-  // 2,0549999999999997) e o motor arredonda para BAIXO. `arredondarMoeda` do util soma
-  // Number.EPSILON ABSOLUTO (2,2e-16), que some a partir de ~2 reais; o
-  // `arredondar` de comum.util.js usa EPSILON relativo e acerta. No Anexo III
-  // 58 de 400 meios-centavos (14,5%) e nos Anexos II e IV 14 de 100 (14,0%) caem nisso
-  // (varredura de R$ 0,01 a R$ 200).
-  // BUG (sem task ainda — Gerente abre) — PRB-AP-50 (catálogo).
-  const meioCentavoQueErra = [
+  // 2,0549999999999997) e o motor arredondava para BAIXO. Era um arredondamento próprio
+  // do motor (PRB-AP-50); com o `arredondar` de comum.util.js, o meio centavo sobe (#823).
+  const meioCentavoQueErrava = [
     ["III", 34.25, "34,25 × 6% = 2,055", 2.06],
     ["III", 36.25, "36,25 × 6% = 2,175", 2.18],
     ["III", 39.75, "39,75 × 6% = 2,385", 2.39],
@@ -272,10 +268,9 @@ describe("DAS conferido — arredondamento do valor final (premissa half-up a co
     ["IV", 93, "93,00 × 4,5% = 4,185", 4.19],
   ];
 
-  for (const [anexo, receita, conta, esperado] of meioCentavoQueErra) {
+  for (const [anexo, receita, conta, esperado] of meioCentavoQueErrava) {
     it(
       `Anexo ${anexo} 1ª faixa: ${conta} → R$ ${esperado.toFixed(2).replace(".", ",")} (meio centavo deve subir)`,
-      { skip: "BUG (sem task ainda — Gerente abre) PRB-AP-50: arredondarMoeda do util usa EPSILON absoluto e arredonda x,xx5 para baixo em parte dos casos (float)" },
       () => {
         const r = calcularSimplesNacional({ rbt12: 100000, receita_mes: receita, anexo });
         assert.equal(r.valor_das, esperado);

@@ -1,7 +1,7 @@
 import { describe, it, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { mascararConta, nomeBanco } from "../src/utils/banco-conta.util.js";
-import { parseOfx, decodificarOfx, OfxParseError, inferirMesAno, periodosDoExtrato } from "../src/utils/ofx-parser.util.js";
+import { parseOfx, decodificarOfx, OfxParseError, periodosDoExtrato } from "../src/utils/ofx-parser.util.js";
 import { DESCRICAO_MAXIMO } from "../src/utils/texto-conciliacao.util.js";
 
 function ofx(corpo) {
@@ -348,15 +348,15 @@ describe("decodificarOfx", () => {
   });
 });
 
-describe("inferirMesAno", () => {
+describe("periodosDoExtrato", () => {
   it("retorna o mes/ano mais frequente entre as transações", () => {
-    const resultado = inferirMesAno([
+    const { mes, ano } = periodosDoExtrato([
       { data_lancamento: "2026-07-31" },
       { data_lancamento: "2026-08-01" },
       { data_lancamento: "2026-08-15" },
     ]);
 
-    assert.deepEqual(resultado, { mes: 8, ano: 2026 });
+    assert.deepEqual({ mes, ano }, { mes: 8, ano: 2026 });
   });
 
   it("em empate fica com o primeiro mês que aparece no arquivo", () => {
@@ -370,12 +370,6 @@ describe("inferirMesAno", () => {
     assert.equal(resultado.empate, true);
     assert.equal(resultado.mes, 3);
     assert.equal(resultado.ano, 2026);
-    assert.deepEqual(inferirMesAno([
-      { data_lancamento: "2026-03-10" },
-      { data_lancamento: "2026-01-05" },
-      { data_lancamento: "2026-01-20" },
-      { data_lancamento: "2026-03-15" },
-    ]), { mes: 3, ano: 2026 });
   });
 });
 
@@ -549,20 +543,20 @@ ${RODAPE_PADRAO}
   // Período do OFX incoerente (QA-C 2026-10-12 #2): a parte pura é a inferência do período
   // pelas datas; o aceite de mês/ano informado que não bate com o arquivo é do controller
   // (teste em conciliacoes.test.js, PRB-C-25, #693).
-  describe("inferirMesAno — bordas", () => {
+  describe("periodosDoExtrato — bordas", () => {
     it("QA-C 2026-10-12: as 10 transações de junho/2024 inferem 6/2024", () => {
       const dias = ["05", "10", "12", "18", "17", "23", "05", "15", "28", "05"];
-      const resultado = inferirMesAno(dias.map((d) => ({ data_lancamento: `2024-06-${d}` })));
-      assert.deepEqual(resultado, { mes: 6, ano: 2024 });
+      const { mes, ano } = periodosDoExtrato(dias.map((d) => ({ data_lancamento: `2024-06-${d}` })));
+      assert.deepEqual({ mes, ano }, { mes: 6, ano: 2024 });
     });
 
     it("mês de dezembro e janeiro do ano seguinte: vence o mais frequente, com o ano do próprio mês", () => {
-      const resultado = inferirMesAno([
+      const { mes, ano } = periodosDoExtrato([
         { data_lancamento: "2023-12-29" },
         { data_lancamento: "2024-01-02" },
         { data_lancamento: "2024-01-03" },
       ]);
-      assert.deepEqual(resultado, { mes: 1, ano: 2024 });
+      assert.deepEqual({ mes, ano }, { mes: 1, ano: 2024 });
     });
   });
 

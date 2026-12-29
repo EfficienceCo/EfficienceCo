@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
 import { listarClientes } from '../../services/clientes.service';
+import { obterMensagemErro } from '../../lib/erros';
+import { formatarDataHora } from '../../lib/formatadores';
 
 const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
 
@@ -14,15 +16,6 @@ const STATUS_STYLES = {
   suspenso: 'bg-amber-100 text-amber-700',
 };
 
-function obterMensagemErro(error, fallback) {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
-}
-
 function formatarStatus(status) {
   if (!status) {
     return 'Desconhecido';
@@ -30,22 +23,6 @@ function formatarStatus(status) {
 
   const normalizado = String(status).toLowerCase();
   return `${normalizado.charAt(0).toUpperCase()}${normalizado.slice(1)}`;
-}
-
-function formatarData(data) {
-  if (!data) {
-    return '-';
-  }
-
-  const valor = new Date(data);
-  if (Number.isNaN(valor.getTime())) {
-    return '-';
-  }
-
-  return new Intl.DateTimeFormat('pt-BR', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(valor);
 }
 
 function obterDataCadastro(cliente) {
@@ -238,7 +215,7 @@ export default function Admin() {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-zinc-600">
-                          {formatarData(obterDataCadastro(cliente))}
+                          {formatarDataHora(obterDataCadastro(cliente))}
                         </td>
                       </tr>
                     );

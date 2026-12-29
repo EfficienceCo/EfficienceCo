@@ -1,18 +1,18 @@
 import supabase from "../config/database.js";
-import { validarTokenLicenca } from "../services/licenca.service.js";
-import { PERFIS } from "../middlewares/permissao.middleware.js";
+import { licencaDoAgente } from "../middlewares/licenca-agente.middleware.js";
+import { resolverClienteId } from "../middlewares/permissao.middleware.js";
+import { lerPaginacao } from "../utils/paginacao.util.js";
 import { criar as criarNotificacao } from "../services/notificacoes.service.js";
 
 export async function listarEventos(req, res) {
-  const { perfil, cliente_id: clienteIdJwt } = req.usuario;
-  const clienteId = perfil === PERFIS.ADMIN_EFFICIENCE ? req.query.cliente_id : clienteIdJwt;
+  const clienteId = resolverClienteId(req);
 
   if (!clienteId) {
     return res.status(400).json({ erro: "cliente_id é obrigatório" });
   }
 
-  const limit = Math.min(parseInt(req.query.limit) || 20, 100);
-  const offset = Math.max(parseInt(req.query.offset) || 0, 0);
+  const { limit, offset, erro: erroPaginacao } = lerPaginacao(req.query);
+  if (erroPaginacao) return res.status(400).json({ erro: erroPaginacao });
 
   console.log(
     `[eventos.controller] Listando eventos — cliente: ${clienteId} | limit: ${limit} | offset: ${offset}`,
@@ -37,16 +37,12 @@ export async function listarEventos(req, res) {
 }
 
 export async function listarEventosAgente(req, res) {
-  const token = req.headers["x-licenca-token"];
-
-  const licenca = await validarTokenLicenca(token);
-  if (!licenca) {
-    return res.status(401).json({ erro: "Token de licença inválido ou expirado" });
-  }
+  const licenca = await licencaDoAgente(req, res);
+  if (!licenca) return;
 
   const clienteId = licenca.cliente_id;
-  const limit = Math.min(parseInt(req.query.limit) || 20, 100);
-  const offset = Math.max(parseInt(req.query.offset) || 0, 0);
+  const { limit, offset, erro: erroPaginacao } = lerPaginacao(req.query);
+  if (erroPaginacao) return res.status(400).json({ erro: erroPaginacao });
 
   console.log(
     `[eventos.controller] listarEventosAgente — cliente: ${clienteId} | limit: ${limit} | offset: ${offset}`,
@@ -80,7 +76,6 @@ export async function listarEventosAgente(req, res) {
 }
 
 export async function registrarEvento(req, res) {
-  const token = req.headers["x-licenca-token"];
   const { cliente_id, descricao, sucesso } = req.body;
 
   if (!cliente_id || !descricao || sucesso === undefined) {
@@ -89,12 +84,8 @@ export async function registrarEvento(req, res) {
       .json({ erro: "Campos obrigatórios: cliente_id, descricao, sucesso" });
   }
 
-  const licenca = await validarTokenLicenca(token);
-  if (!licenca) {
-    return res
-      .status(401)
-      .json({ erro: "Token de licença inválido ou expirado" });
-  }
+  const licenca = await licencaDoAgente(req, res);
+  if (!licenca) return;
 
   if (licenca.cliente_id !== cliente_id) {
     return res.status(403).json({ erro: "Token não pertence a este cliente" });

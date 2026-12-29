@@ -19,5 +19,3 @@ export async function marcarLida(id) {
   const response = await api.patch(`/notificacoes/${id}/lida`);
   return response.data;
 }
-
-export const listarNotificacoes = listar;

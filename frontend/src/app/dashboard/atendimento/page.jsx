@@ -1,6 +1,6 @@
 'use client';
 
-import AutomacaoCard from '../../../components/dashboard/AutomacaoCard';
+import AreaPage from '../../../components/dashboard/AreaPage';
 import {
   DocumentoIcon,
   EntradaIcon,
@@ -38,19 +38,10 @@ const AUTOMACOES = [
 
 export default function AtendimentoAreaPage() {
   return (
-    <main className="space-y-6 p-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-zinc-900">Atendimento</h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          Automações de relacionamento e comunicação com o cliente.
-        </p>
-      </header>
-
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {AUTOMACOES.map((automacao) => (
-          <AutomacaoCard key={automacao.nome} {...automacao} />
-        ))}
-      </section>
-    </main>
+    <AreaPage
+      titulo="Atendimento"
+      descricao="Automações de relacionamento e comunicação com o cliente."
+      automacoes={AUTOMACOES}
+    />
   );
 }

@@ -14,6 +14,10 @@ import {
 import { listarCertificados } from '../../../services/certificados.service';
 import { listarClientes } from '../../../services/clientes.service';
 import { calcularDiasRestantes, calcularFaixaPrazo, CLASSE_BADGE_FAIXA } from '../../../lib/prazoUrgencia';
+import { obterMensagemErro } from '../../../lib/erros';
+import { normalizarLista, obterIdCliente, obterNomeCliente } from '../../../lib/respostas';
+import { formatarData, lerDataLocal, obterMesAtual } from '../../../lib/formatadores';
+import Spinner from '../../../components/ui/Spinner';
 
 const PERFIS_AUTORIZADOS = new Set(['admin_cliente', 'admin_efficience']);
 const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
@@ -44,34 +48,6 @@ const FORM_INICIAL = {
   recorrente: true,
 };
 
-function obterMensagemErro(error, fallback = 'Não foi possível processar a solicitação.') {
-  return (
-    error?.response?.data?.erro ||
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
-}
-
-// O staff da Efficience não tem cliente_id no token; toda chamada de
-// obrigações precisa do cliente escolhido na tela (mesmo padrão do wizard do
-// eSocial em /dashboard/dp/esocial).
-function normalizarClientes(payload) {
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload?.data)) return payload.data;
-  if (Array.isArray(payload?.items)) return payload.items;
-  if (Array.isArray(payload?.clientes)) return payload.clientes;
-  return [];
-}
-
-function obterIdCliente(cliente) {
-  return cliente?.id || cliente?.cliente_id || cliente?.clienteId || '';
-}
-
-function obterNomeCliente(cliente) {
-  return cliente?.nome || cliente?.razao_social || cliente?.email || obterIdCliente(cliente);
-}
-
 // O erro da lista aparece para o usuário final, então traduz o status HTTP em
 // uma frase acionável em vez de repassar o texto cru do backend (ex.:
 // "cliente_id é obrigatório", que não diz nada para quem está na tela).
@@ -95,42 +71,6 @@ function mensagemErroLista(error) {
   }
 
   return 'Não foi possível carregar os prazos deste mês. Tente novamente.';
-}
-
-function normalizarObrigacoes(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
-
-  if (Array.isArray(payload?.items)) {
-    return payload.items;
-  }
-
-  if (Array.isArray(payload?.obrigacoes)) {
-    return payload.obrigacoes;
-  }
-
-  return [];
-}
-
-function normalizarCertificados(payload) {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
-
-  if (Array.isArray(payload?.certificados)) {
-    return payload.certificados;
-  }
-
-  return [];
 }
 
 // Converte um certificado (CD-2) para o mesmo formato de prazo consumido pelo
@@ -158,30 +98,6 @@ function obterDataVencimento(obrigacao) {
     obrigacao?.data ||
     ''
   );
-}
-
-function parseDataLocal(data) {
-  if (!data) {
-    return null;
-  }
-
-  if (data instanceof Date) {
-    return Number.isNaN(data.getTime()) ? null : data;
-  }
-
-  const dataTexto = String(data).slice(0, 10);
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dataTexto);
-
-  if (match) {
-    const ano = Number.parseInt(match[1], 10);
-    const mes = Number.parseInt(match[2], 10) - 1;
-    const dia = Number.parseInt(match[3], 10);
-    const valor = new Date(ano, mes, dia);
-    return Number.isNaN(valor.getTime()) ? null : valor;
-  }
-
-  const tentativa = new Date(data);
-  return Number.isNaN(tentativa.getTime()) ? null : tentativa;
 }
 
 function dataParaChave(data) {
@@ -220,7 +136,7 @@ function obterStatusObrigacao(obrigacao) {
   // vencida chega 'pendente'. Por isso a data é checada ANTES de um
   // includes('pend') — na ordem antiga este trecho era código morto e o card
   // "Total atrasadas" mostrava 0 com a linha vencida visível na tabela.
-  const dataVencimento = parseDataLocal(obterDataVencimento(obrigacao));
+  const dataVencimento = lerDataLocal(obterDataVencimento(obrigacao));
   if (dataVencimento && dataVencimento.getTime() < obterInicioHoje().getTime()) {
     return 'atrasada';
   }
@@ -228,18 +144,8 @@ function obterStatusObrigacao(obrigacao) {
   return 'pendente';
 }
 
-function formatarData(data) {
-  const valor = parseDataLocal(data);
-
-  if (!valor) {
-    return '-';
-  }
-
-  return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(valor);
-}
-
 function formatarDataInput(data) {
-  const valor = parseDataLocal(data);
+  const valor = lerDataLocal(data);
   return valor ? dataParaChave(valor) : '';
 }
 
@@ -312,13 +218,6 @@ function classeBadgeStatus(status, dias) {
   return CLASSE_BADGE_FAIXA[calcularFaixaPrazo(dias)];
 }
 
-function obterMesAtual() {
-  const hoje = new Date();
-  const ano = hoje.getFullYear();
-  const mes = String(hoje.getMonth() + 1).padStart(2, '0');
-  return `${ano}-${mes}`;
-}
-
 function resolverMesAno(valorMes) {
   if (typeof valorMes === 'string' && /^\d{4}-\d{2}$/.test(valorMes)) {
     const [anoTexto, mesTexto] = valorMes.split('-');
@@ -371,15 +270,6 @@ function construirDiasCalendario(ano, mes) {
   }
 
   return dias;
-}
-
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-700"
-    />
-  );
 }
 
 export default function ObrigacoesPage() {
@@ -459,14 +349,14 @@ export default function ObrigacoesPage() {
         listarCertificados({ clienteId: clienteIdEfetivo }).catch(() => []),
       ]);
 
-      const obrigacoesFiltradas = normalizarObrigacoes(listaFiltrada);
-      const obrigacoesMes = normalizarObrigacoes(listaCompletaMes);
+      const obrigacoesFiltradas = normalizarLista(listaFiltrada, 'obrigacoes');
+      const obrigacoesMes = normalizarLista(listaCompletaMes, 'obrigacoes');
       const atrasadasDoMes = obrigacoesMes.filter(
         (obrigacao) => obterStatusObrigacao(obrigacao) === 'atrasada',
       ).length;
 
       setObrigacoes(obrigacoesFiltradas);
-      setCertificados(normalizarCertificados(listaCertificados));
+      setCertificados(normalizarLista(listaCertificados, 'certificados'));
       setTotalAtrasadas(atrasadasDoMes);
     } catch (error) {
       setErroLista(mensagemErroLista(error));
@@ -481,7 +371,7 @@ export default function ObrigacoesPage() {
 
     try {
       const data = await listarClientes();
-      setClientes(normalizarClientes(data));
+      setClientes(normalizarLista(data, 'clientes'));
     } catch (error) {
       setErroClientes(obterMensagemErro(error, 'Não foi possível carregar os clientes.'));
     } finally {
@@ -515,7 +405,7 @@ export default function ObrigacoesPage() {
         CERT_STATUS_VISIVEIS.has(String(certificado?.status || 'ativo')),
       )
       .filter((certificado) => {
-        const data = parseDataLocal(certificado?.validade);
+        const data = lerDataLocal(certificado?.validade);
         return (
           data &&
           data.getFullYear() === filtroMesAno.ano &&
@@ -542,8 +432,8 @@ export default function ObrigacoesPage() {
           );
 
     return [...listaObrigacoes, ...listaCertificados].sort((a, b) => {
-      const dataA = parseDataLocal(obterDataVencimento(a));
-      const dataB = parseDataLocal(obterDataVencimento(b));
+      const dataA = lerDataLocal(obterDataVencimento(a));
+      const dataB = lerDataLocal(obterDataVencimento(b));
       if (!dataA && !dataB) return 0;
       if (!dataA) return 1;
       if (!dataB) return -1;
@@ -555,7 +445,7 @@ export default function ObrigacoesPage() {
     const mapa = {};
 
     prazos.forEach((prazo) => {
-      const data = parseDataLocal(obterDataVencimento(prazo));
+      const data = lerDataLocal(obterDataVencimento(prazo));
       if (!data) {
         return;
       }

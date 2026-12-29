@@ -26,7 +26,6 @@ efficience-co/
 ├── README.md
 ├── .gitignore
 ├── .env.example
-├── setup.py                        # Generates the whole project structure automatically
 │
 ├── docs/                           # General documentation
 │   ├── arquitetura.md
@@ -123,22 +122,19 @@ The system is hybrid: part runs in the cloud, part runs on the client's machine.
 git clone https://github.com/EfficienceCo/EfficienceCo.git
 cd EfficienceCo
 
-# 2. Generate the file structure (first time only)
-python setup.py
-
-# 3. Backend
+# 2. Backend
 cd backend
 cp .env.example .env
 npm install
 npm run dev
 
-# 4. Frontend
+# 3. Frontend
 cd ../frontend
 cp .env.example .env
 npm install
 npm run dev
 
-# 5. Local agent
+# 4. Local agent
 cd ../agente
 cp .env.example .env
 pip install -r requirements.txt

@@ -1,5 +1,5 @@
 import express from "express";
-import multer from "multer";
+import { receberArquivo } from "../middlewares/upload.middleware.js";
 import { exigirPerfil } from "../middlewares/permissao.middleware.js";
 import { exigirLicencaAtiva } from "../middlewares/licenca.middleware.js";
 import { exigirLicencaAgente } from "../middlewares/licenca-agente.middleware.js";
@@ -22,32 +22,15 @@ const validarProcessamentoId = validarUuidParams("processamento_id");
 
 const MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    if (file.mimetype === MIME_XLSX) {
-      cb(null, true);
-    } else {
-      cb(new Error("Tipo de arquivo não permitido. Envie um .xlsx."));
-    }
-  },
+const uploadPlanilha = receberArquivo({
+  campo: "planilha",
+  limiteBytes: 10 * 1024 * 1024,
+  aceitar: (file) => file.mimetype === MIME_XLSX,
+  mensagemTipo: "Tipo de arquivo não permitido. Envie um .xlsx.",
+  mensagemTamanho: "Planilha excede o tamanho máximo permitido (10MB).",
+  // 400 e não 413: o agente já instalado nas máquinas trata o 400 como planilha recusada.
+  statusTamanho: 400,
 });
-
-const MENSAGENS_ERRO_MULTER = {
-  LIMIT_FILE_SIZE: "Planilha excede o tamanho máximo permitido (10MB).",
-  LIMIT_UNEXPECTED_FILE: "Campo de arquivo inesperado. Envie no campo 'planilha'.",
-};
-
-function uploadPlanilha(req, res, next) {
-  upload.single("planilha")(req, res, (err) => {
-    if (err) {
-      const mensagem = MENSAGENS_ERRO_MULTER[err.code] || err.message;
-      return res.status(400).json({ erro: mensagem });
-    }
-    next();
-  });
-}
 
 router.get("/template", todos, exigirLicencaAtiva, baixarTemplate);
 

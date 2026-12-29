@@ -23,6 +23,30 @@ export function arredondar(valor) {
   return Math.round(cents + Math.sign(cents) * Number.EPSILON * Math.abs(cents)) / 100;
 }
 
+/** Teto de NUMERIC(15,2): acima disso o INSERT estoura e a resposta vira 500. */
+export const VALOR_MAXIMO = 9999999999999.99;
+
+/** Veio algo além de nulo, vazio ou só espaços. */
+export function valorInformado(valor) {
+  return valor !== undefined && valor !== null && String(valor).trim() !== "";
+}
+
+/**
+ * Inteiro dentro da faixa, ou `null`. Number() exige a string inteira numérica;
+ * parseInt aceitaria "7abc", "7.9" e "2026xyz".
+ */
+export function inteiroNaFaixa(valor, minimo, maximo) {
+  const numero = Number(valor);
+  return Number.isInteger(numero) && numero >= minimo && numero <= maximo ? numero : null;
+}
+
+/** 14 dígitos viram 00.000.000/0000-00; qualquer outra coisa volta como veio. */
+export function mascararCnpj(cnpj) {
+  const digitos = soDigitos(cnpj);
+  if (digitos.length !== 14) return String(cnpj ?? "");
+  return `${digitos.slice(0, 2)}.${digitos.slice(2, 5)}.${digitos.slice(5, 8)}/${digitos.slice(8, 12)}-${digitos.slice(12)}`;
+}
+
 /** Campos de `campos` ausentes, nulos ou vazios no `body`. */
 export function camposFaltando(body, campos) {
   return campos.filter(

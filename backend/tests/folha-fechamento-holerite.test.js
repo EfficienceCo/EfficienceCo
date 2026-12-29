@@ -16,11 +16,11 @@ import {
   gerarRelatorioFechamentoPDF,
   gerarTemplateFolha,
   lerLinhasPlanilha,
-  mascararCnpj,
   montarLinhasVerbas,
   mascararCpf,
   resolverCnpjsEmpresas,
 } from "../src/services/folha.service.js";
+import { mascararCnpj } from "../src/utils/comum.util.js";
 import { montarDescricaoConclusao } from "../src/services/folha-status.helpers.js";
 
 const COMPETENCIA = "2026-10-01";

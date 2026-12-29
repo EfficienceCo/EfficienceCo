@@ -7,16 +7,18 @@ import {
   periodosDoExtrato,
   MENSAGEM_OFX_ILEGIVEL,
 } from "../utils/ofx-parser.util.js";
-import { aplicarFiltroPeriodo, lerMesConsulta, nomeMesAno } from "../utils/periodo.util.js";
+import { aplicarFiltroPeriodo, hojeNoBrasil, lerMesConsulta, nomeMesAno } from "../utils/periodo.util.js";
 import {
   atualizarPorIdsEmLotes,
   buscarPorIdsEmLotes,
   buscarTodasAsLinhas,
+  lerPaginacao,
 } from "../utils/paginacao.util.js";
 import { executarMatching } from "../utils/conciliacao-matching.util.js";
 import { ehUuid } from "../utils/uuid.util.js";
 import { gerarRelatorioConciliacaoPDF, montarConteudoRelatorio } from "../services/conciliacao-relatorio.service.js";
-import { sanitizarNomeArquivo } from "../utils/comum.util.js";
+import { inteiroNaFaixa, sanitizarNomeArquivo, valorInformado } from "../utils/comum.util.js";
+import { responderCamposInvalidos } from "../utils/resposta-http.util.js";
 import { nomeBanco } from "../utils/banco-conta.util.js";
 
 const STATUS_EXTRATO = {
@@ -26,8 +28,6 @@ const STATUS_EXTRATO = {
 };
 
 const CONSTRAINT_HASH_ARQUIVO = "uq_extratos_bancarios_cliente_arquivo_hash";
-const LIMITE_PADRAO_TRANSACOES = 20;
-const LIMITE_MAXIMO_TRANSACOES = 100;
 
 // O extrato guarda o código do banco (BANKID). A tela mostra o nome: `banco_nome` vem da
 // mesma tabela do PDF, então tela e relatório nunca divergem. `banco` segue com o código.
@@ -35,44 +35,11 @@ function resumoExtrato({ banco, conta }) {
   return { banco, banco_nome: nomeBanco(banco), conta };
 }
 
-function valorDeQueryInformado(valor) {
-  return valor !== undefined && valor !== null && String(valor).trim() !== "";
-}
-
-// Ausente usa o padrão. Presente e inválido (negativo, zero no limit, texto)
-// responde 400: parseInt("-1") || 20 deixa o -1 passar e o .range fica negativo,
-// e o PostgREST responde 500.
-function lerPaginacaoTransacoes(query) {
-  let limit = LIMITE_PADRAO_TRANSACOES;
-  if (valorDeQueryInformado(query.limit)) {
-    const numero = Number(query.limit);
-    if (!Number.isSafeInteger(numero) || numero < 1) {
-      return { erro: "limit deve ser um inteiro maior que zero" };
-    }
-    limit = Math.min(numero, LIMITE_MAXIMO_TRANSACOES);
-  }
-
-  let offset = 0;
-  if (valorDeQueryInformado(query.offset)) {
-    const numero = Number(query.offset);
-    if (!Number.isSafeInteger(numero) || numero < 0) {
-      return { erro: "offset deve ser um inteiro maior ou igual a zero" };
-    }
-    offset = numero;
-  }
-
-  if (!Number.isSafeInteger(offset + limit - 1)) {
-    return { erro: "offset excede o máximo que a listagem aceita" };
-  }
-
-  return { limit, offset };
-}
-
 // integer do Postgres (int4) estoura em 2147483648 e a listagem virava 500.
 const ANO_MAXIMO_CONSULTA = 2147483647;
 
 function lerAnoConsulta(ano) {
-  if (!valorDeQueryInformado(ano)) return null;
+  if (!valorInformado(ano)) return null;
   const numero = Number(ano);
   if (!Number.isSafeInteger(numero) || numero <= 0 || numero > ANO_MAXIMO_CONSULTA) {
     return { erro: "ano deve ser um inteiro positivo" };
@@ -91,8 +58,8 @@ function erroDeArquivoDuplicado(erro) {
 }
 
 function periodoAtual() {
-  const agora = new Date();
-  return { mes: agora.getMonth() + 1, ano: agora.getFullYear() };
+  const [ano, mes] = hojeNoBrasil().split("-").map(Number);
+  return { mes, ano };
 }
 
 // criarConciliacao continua com ano > 0. O piso 2020 vale só no upload do OFX.
@@ -133,16 +100,7 @@ async function buscarParesQueSeguramLancamento(clienteId, status, lancamentoIds)
 const ANO_MINIMO_EXTRATO = 2020;
 const ANO_MAXIMO_EXTRATO = 9999;
 
-function valorInformado(valor) {
-  return valor !== undefined && valor !== null && String(valor).trim() !== "";
-}
-
-function inteiroNaFaixa(valor, minimo, maximo) {
-  const numero = Number(valor);
-  return Number.isInteger(numero) && numero >= minimo && numero <= maximo ? numero : null;
-}
-
-// Sem mes e sem ano o período sai de inferirMesAno (mês+ano com mais transações).
+// Sem mes e sem ano o período sai de periodosDoExtrato (mês+ano com mais transações).
 // Com qualquer um dos dois, os dois são obrigatórios e válidos. Fora de faixa
 // devolve 400 por campo e não cai na inferência.
 function validarPeriodoExtrato(body) {
@@ -174,10 +132,6 @@ function validarPeriodoExtrato(body) {
     return { campos };
   }
   return { periodo: { mes, ano } };
-}
-
-function responderCamposInvalidos(res, campos) {
-  return res.status(400).json({ erro: Object.values(campos).join("; "), campos });
 }
 
 // O texto vai direto para a tela (FRONT-CONC-1, #770): diz de que mês é o
@@ -440,7 +394,7 @@ export async function listarTransacoesExtrato(req, res) {
     return res.status(400).json({ erro: "cliente_id é obrigatório" });
   }
 
-  const paginacao = lerPaginacaoTransacoes(req.query);
+  const paginacao = lerPaginacao(req.query);
   if (paginacao.erro) {
     return res.status(400).json({ erro: paginacao.erro });
   }
@@ -577,15 +531,6 @@ export async function buscarExtratoAtual(req, res) {
         : null,
     },
   });
-}
-
-function periodoObrigatorioDoBody(body) {
-  const mes = Number(body?.mes);
-  const ano = Number(body?.ano);
-  if (Number.isInteger(mes) && mes >= 1 && mes <= 12 && Number.isInteger(ano)) {
-    return { mes, ano };
-  }
-  return null;
 }
 
 export async function criarConciliacao(req, res) {

@@ -7,7 +7,8 @@
 // em `rascunho` pode ser baixado ou transmitido.
 
 import supabase from "../config/database.js";
-import { PERFIS } from "../config/perfis.js";
+import { pertenceAoCliente, resolverClienteId } from "../middlewares/permissao.middleware.js";
+import { lerPaginacao } from "../utils/paginacao.util.js";
 import { CATALOGO_ESOCIAL } from "../utils/esocial-catalogo.util.js";
 import {
   gerarXmlEvento,
@@ -36,24 +37,14 @@ function downloadLiberado(status) {
   return status !== "rascunho";
 }
 
-function ehAdminEfficience(req) {
-  return req.usuario?.perfil === PERFIS.ADMIN_EFFICIENCE;
-}
-
-// admin_efficience (staff) opera em nome de um cliente e informa clienteId no
-// body/query; os demais perfis ficam presos ao cliente do próprio token.
-function resolverClienteId(req, valorInformado) {
-  return ehAdminEfficience(req) ? valorInformado : req.usuario?.cliente_id;
-}
-
 // ---------------------------------------------------------------------------
 // POST /eventos-esocial — cria o rascunho
 // body: { clienteId, funcionarioId?, tipoEvento, dadosFormulario }
 // ---------------------------------------------------------------------------
 export async function criarRascunho(req, res) {
-  const { clienteId: clienteIdBody, funcionarioId, tipoEvento, dadosFormulario } = req.body ?? {};
+  const { funcionarioId, tipoEvento, dadosFormulario } = req.body ?? {};
 
-  const clienteId = resolverClienteId(req, clienteIdBody);
+  const clienteId = resolverClienteId(req);
   if (!clienteId) {
     return res.status(400).json({ erro: "clienteId é obrigatório" });
   }
@@ -170,14 +161,14 @@ export async function criarRascunho(req, res) {
 // GET /eventos-esocial?clienteId=&funcionarioId= — histórico / timeline
 // ---------------------------------------------------------------------------
 export async function listarEventos(req, res) {
-  const clienteId = resolverClienteId(req, req.query.clienteId);
+  const clienteId = resolverClienteId(req);
   if (!clienteId) {
     return res.status(400).json({ erro: "clienteId é obrigatório" });
   }
 
   // Mesma convenção de eventos.controller.js — timeline não devolve tudo de uma vez.
-  const limit = Math.min(parseInt(req.query.limit) || 20, 100);
-  const offset = Math.max(parseInt(req.query.offset) || 0, 0);
+  const { limit, offset, erro: erroPaginacao } = lerPaginacao(req.query);
+  if (erroPaginacao) return res.status(400).json({ erro: erroPaginacao });
 
   let query = supabase
     .from("eventos_esocial")
@@ -216,7 +207,7 @@ async function buscarEventoDoUsuario(req) {
   if (error) {
     return { erro: { status: 500, corpo: { erro: "Erro ao buscar o evento" } } };
   }
-  if (!data || (!ehAdminEfficience(req) && data.cliente_id !== req.usuario?.cliente_id)) {
+  if (!pertenceAoCliente(req, data)) {
     return { erro: { status: 404, corpo: { erro: "Evento não encontrado" } } };
   }
   return { evento: data };

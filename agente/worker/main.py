@@ -5,8 +5,6 @@ from core.log_arquivo import iniciar_log_arquivo
 from core.licenca import validar_licenca
 from core.agendador import iniciar_agendador
 
-api = False
-
 if __name__ == '__main__':
     # Antes de qualquer print: Windows cp1252 / launcher sem PYTHONUTF8 (BUG-NFE-01).
     garantir_stdout_utf8()
@@ -20,7 +18,6 @@ if __name__ == '__main__':
         #verificação API
         client.get("/health", 6)
         print("[Conexão com servidor estabelecida]\n")
-        api = True
         licenca = validar_licenca()
 
         #validação licença
