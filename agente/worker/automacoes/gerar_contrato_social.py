@@ -182,7 +182,7 @@ def gerar_contrato_social(dados):
         arquivo_gerado = os.path.join(destino_dir, NOME_ARQUIVO_SAIDA)
 
         try:
-            from docxtpl import DocxTemplate
+            from docform import DocxTemplate
 
             tpl = DocxTemplate(str(template_path))
             contexto = {
