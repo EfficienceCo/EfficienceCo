@@ -8,16 +8,10 @@ import ErroComRetentativa from '../../../../components/ui/ErroComRetentativa';
 import SeletorCliente from '../../../../components/dashboard/SeletorCliente';
 import { gerarBalancete, listarBalancetes } from '../../../../services/contabil.service';
 import { obterMensagemErro } from '../conciliacao/mensagens-conciliacao';
-
-const MESES = [
-  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
-];
+import { MESES, rotulo } from './rotulo';
 
 const CAMPO =
   'w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200';
-
-const rotulo = ({ mes, ano }) => `${MESES[mes - 1]}/${ano}`;
 
 // O que se fecha é, em geral, o mês que acabou.
 function formInicial() {
@@ -46,6 +40,11 @@ export default function BalancetePage() {
   const requisicaoRef = useRef(0);
   const clienteRef = useRef(clienteId);
   clienteRef.current = clienteId;
+
+  // Volta do detalhe com o mesmo cliente selecionado (admin_efficience).
+  useEffect(() => {
+    setClienteEscolhido(new URLSearchParams(window.location.search).get('clienteId') || '');
+  }, []);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) router.replace('/');
@@ -206,7 +205,12 @@ export default function BalancetePage() {
               {balancetes.map((balancete) => (
                 <li key={balancete.id} className="space-y-1 p-4">
                   <div className="flex items-center justify-between gap-3">
-                    <p className="font-semibold text-zinc-900">{rotulo(balancete)}</p>
+                    <Link
+                      href={`/dashboard/contabil/balancete/${balancete.id}`}
+                      className="font-semibold text-sky-700 hover:underline"
+                    >
+                      {rotulo(balancete)}
+                    </Link>
                     <span
                       className={`rounded-full px-2 py-1 text-xs font-semibold ${
                         balancete.reaberto_em ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'
