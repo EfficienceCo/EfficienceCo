@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useAuth } from '../../../../context/AuthContext';
 import ErroComRetentativa from '../../../../components/ui/ErroComRetentativa';
 import useModalAcessivel from '../../../../hooks/useModalAcessivel';
-import { listarClientes } from '../../../../services/clientes.service';
+import SeletorCliente from '../../../../components/dashboard/SeletorCliente';
 import { aplicarPlanoPadrao, criarConta, listarPlanoContas } from '../../../../services/contabil.service';
 import { obterMensagemErro } from '../conciliacao/mensagens-conciliacao';
 
@@ -30,9 +30,7 @@ export default function PlanoContasPage() {
   const { isAuthenticated, isLoading, user } = useAuth();
   const isAdminEfficience = user?.perfil === 'admin_efficience';
 
-  const [clientes, setClientes] = useState([]);
   const [clienteEscolhido, setClienteEscolhido] = useState('');
-  const [erroClientes, setErroClientes] = useState('');
   const clienteId = isAdminEfficience ? clienteEscolhido : user?.cliente_id || '';
 
   const [contas, setContas] = useState([]);
@@ -52,19 +50,6 @@ export default function PlanoContasPage() {
   useEffect(() => {
     if (!isLoading && !isAuthenticated) router.replace('/');
   }, [isAuthenticated, isLoading, router]);
-
-  const carregarClientes = useCallback(async () => {
-    setErroClientes('');
-    try {
-      setClientes(await listarClientes());
-    } catch (error) {
-      setErroClientes(obterMensagemErro(error, 'Não foi possível carregar os clientes.'));
-    }
-  }, []);
-
-  useEffect(() => {
-    if (isAdminEfficience) carregarClientes();
-  }, [carregarClientes, isAdminEfficience]);
 
   const carregar = useCallback(async () => {
     const requisicao = (requisicaoRef.current += 1);
@@ -165,27 +150,7 @@ export default function PlanoContasPage() {
           ) : null}
         </header>
 
-        {isAdminEfficience ? (
-          <label className="block max-w-sm space-y-2">
-            <span className="text-sm font-medium text-zinc-700">Cliente</span>
-            <select
-              value={clienteEscolhido}
-              onChange={(event) => setClienteEscolhido(event.target.value)}
-              className={CAMPO}
-            >
-              <option value="">Selecione um cliente</option>
-              {clientes.map((cliente) => (
-                <option key={cliente.id} value={cliente.id}>
-                  {cliente.nome}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-
-        {erroClientes ? (
-          <ErroComRetentativa mensagem={erroClientes} onTentarDeNovo={carregarClientes} className="" />
-        ) : null}
+        {isAdminEfficience ? <SeletorCliente valor={clienteEscolhido} onChange={setClienteEscolhido} /> : null}
         {isAdminEfficience && !clienteId ? (
           <p className="text-sm text-zinc-600">Selecione um cliente para ver o plano de contas.</p>
         ) : null}
