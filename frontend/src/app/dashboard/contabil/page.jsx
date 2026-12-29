@@ -39,7 +39,8 @@ const AUTOMACOES = [
     icon: CalendarioIcon,
     nome: 'Balancete mensal',
     descricao: 'Fecha e gera o balancete do mês.',
-    status: 'planejado',
+    status: 'disponivel',
+    href: '/dashboard/contabil/balancete',
   },
   {
     icon: PastaIcon,
