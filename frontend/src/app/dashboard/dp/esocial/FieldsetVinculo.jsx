@@ -5,9 +5,16 @@ import { Campo, CampoSelect, Fieldset } from './campos';
 const TP_INSC_EMPREGADOR = TP_INSC.filter((tipo) => tipo.value === '1' || tipo.value === '2');
 
 /** `children`: campos do vínculo que só o evento tem. */
-export default function FieldsetVinculo({ campo, comMatricula = true, comCategoria = false, children }) {
+export default function FieldsetVinculo({
+  campo,
+  titulo = 'Vínculo',
+  descricao = 'Use os mesmos dados informados na admissão (S-2200).',
+  comMatricula = true,
+  comCategoria = false,
+  children,
+}) {
   return (
-    <Fieldset titulo="Vínculo" descricao="Use os mesmos dados informados na admissão (S-2200).">
+    <Fieldset titulo={titulo} descricao={descricao}>
       <CampoSelect {...campo('tpInsc')} opcoes={TP_INSC_EMPREGADOR} obrigatorio />
       <Campo {...campo('nrInsc')} obrigatorio />
       <Campo {...campo('cpf')} obrigatorio />

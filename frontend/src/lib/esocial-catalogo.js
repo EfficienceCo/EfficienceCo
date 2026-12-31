@@ -2,9 +2,8 @@
 // Fonte da verdade: backend/src/utils/esocial-catalogo.util.js (#ES-4).
 // Aqui adicionamos só o que a tela do wizard (#ES-10) precisa: rótulo do grupo
 // e a flag `geradorDisponivel` — liga quando o wizard tem o formulário do
-// evento. O backend já gera S-2299 e S-1200, ainda sem formulário
-// aqui (#818). Os demais códigos recebem 422 (EVENTO_NAO_SUPORTADO)
-// até cada gerador ser implementado.
+// evento. Os demais códigos recebem 422 (EVENTO_NAO_SUPORTADO) até cada gerador ser
+// implementado.
 
 export const GRUPOS_ESOCIAL = {
   2: 'Grupo 2 — Eventos não periódicos',
@@ -13,19 +12,20 @@ export const GRUPOS_ESOCIAL = {
 };
 
 // requerFuncionario: precisa referenciar um funcionário já cadastrado.
-// O S-2200 é false de propósito — a admissão CRIA o vínculo. Os eventos do
-// Grupo 4 fecham a competência inteira, também sem funcionário isolado.
+// O S-2200 é false de propósito — a admissão CRIA o vínculo. No Grupo 4, S-1210 e
+// S-1299 não partem de um funcionário. O S-1200 é de um trabalhador, que pode não ter
+// cadastro (autônomo, por exemplo): `funcionarioOpcional`.
 export const CATALOGO_ESOCIAL = {
   'S-2200': { grupo: 2, nome: 'Admissão', requerFuncionario: false, geradorDisponivel: true },
   'S-2205': { grupo: 2, nome: 'Alteração de dados cadastrais', requerFuncionario: true, geradorDisponivel: true },
   'S-2206': { grupo: 2, nome: 'Alteração de contrato de trabalho', requerFuncionario: true, geradorDisponivel: true },
   'S-2230': { grupo: 2, nome: 'Afastamento temporário', requerFuncionario: true, geradorDisponivel: true },
   'S-2298': { grupo: 2, nome: 'Reintegração', requerFuncionario: true, geradorDisponivel: true },
-  'S-2299': { grupo: 2, nome: 'Desligamento', requerFuncionario: true, geradorDisponivel: false },
+  'S-2299': { grupo: 2, nome: 'Desligamento', requerFuncionario: true, geradorDisponivel: true },
   'S-2210': { grupo: 3, nome: 'Comunicação de Acidente de Trabalho (CAT)', requerFuncionario: true, geradorDisponivel: false },
   'S-2220': { grupo: 3, nome: 'Monitoramento da Saúde do Trabalhador (ASO)', requerFuncionario: true, geradorDisponivel: false },
   'S-2240': { grupo: 3, nome: 'Condições Ambientais do Trabalho', requerFuncionario: true, geradorDisponivel: false },
-  'S-1200': { grupo: 4, nome: 'Remuneração mensal', requerFuncionario: false, geradorDisponivel: false },
+  'S-1200': { grupo: 4, nome: 'Remuneração mensal', requerFuncionario: false, funcionarioOpcional: true, geradorDisponivel: true },
   'S-1210': { grupo: 4, nome: 'Pagamentos', requerFuncionario: false, geradorDisponivel: false },
   'S-1299': { grupo: 4, nome: 'Fechamento dos eventos periódicos', requerFuncionario: false, geradorDisponivel: false },
 };

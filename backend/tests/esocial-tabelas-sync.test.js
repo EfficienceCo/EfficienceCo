@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { TABELA_18, TP_JORNADA as TP_JORNADA_BACK } from "../src/utils/esocial-xml.util.js";
 import {
+  CATEGORIAS_REMUNERACAO,
   CATEGORIAS_S2200,
   IND_APRENDIZ,
   MES_DATA_BASE,
@@ -12,6 +13,7 @@ import {
   TP_PLANO_RP,
   TP_REG_PREV,
   jornadasNaData,
+  motivoServe,
 } from "../../frontend/src/lib/esocial-tabelas.js";
 import { PAISES } from "../../frontend/src/lib/esocial-paises.js";
 
@@ -105,6 +107,26 @@ describe("demais tabelas — códigos e rótulos oficiais", () => {
     assert.match(rotulo(MOTIVOS_DESLIGAMENTO, "10"), /Falecimento do empregado/);
     assert.match(rotulo(MOTIVOS_DESLIGAMENTO, "17"), /indireta/);
     assert.match(rotulo(MOTIVOS_DESLIGAMENTO, "33"), /Acordo entre as partes/);
+  });
+
+  it("motivos de desligamento de cada categoria (Tabela 19)", () => {
+    const motivos = (codCateg) => codigos(MOTIVOS_DESLIGAMENTO.filter((m) => motivoServe(m, codCateg)));
+    const TODOS = "01 02 03 04 05 06 07 08 09 10";
+    assert.equal(motivos("101"), `${TODOS} 11 12 13 16 17 26 27 30 33 36 38 43 44 47 48`);
+    assert.equal(motivos("103"), `${TODOS} 11 12 13 16 17 26 27 30 33 36 41 42 43 44 47 48`);
+    assert.equal(motivos("104"), `${TODOS} 17 27 33 34 36 44 49`);
+    assert.equal(motivos("301"), `${TODOS} 11 12 13 16 17 23 24 25 26 27 29 30 33 36 37 38 39 40 43 44 47 48`);
+    assert.equal(motivos("314"), `${TODOS} 11 12 13 16 17 21 22 23 24 25 26 27 29 30 32 33 36 37 38 40 43 44 45 46 47 48`);
+  });
+
+  it("categorias da remuneração (Tabela 01): todas as vigentes", () => {
+    assert.equal(
+      CATEGORIAS_REMUNERACAO.map((o) => o.value).sort().join(" "),
+      "101 102 103 104 105 106 107 108 111 201 202 301 302 303 304 305 306 307 309 310 311 312 313 314 " +
+        "401 410 501 701 711 712 721 722 723 731 734 738 741 751 761 771 781 901 902 903 904 906",
+    );
+    assert.match(rotulo(CATEGORIAS_REMUNERACAO, "723"), /Empresário, sócio/);
+    assert.match(rotulo(CATEGORIAS_REMUNERACAO, "901"), /Estagiário/);
   });
 
   it("categorias (Tabela 01)", () => {

@@ -1,25 +1,32 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  gerarXmlS1200,
   gerarXmlS2200,
   gerarXmlS2205,
   gerarXmlS2206,
   gerarXmlS2230,
   gerarXmlS2298,
+  gerarXmlS2299,
 } from "../src/utils/esocial-xml.util.js";
 import { rotularCamposFaltando } from "../../frontend/src/app/dashboard/dp/esocial/eventos/campos-faltando.js";
+import { rotuloDoBloco } from "../../frontend/src/app/dashboard/dp/esocial/eventos/blocos.js";
+import { novoIdentificador } from "../../frontend/src/app/dashboard/dp/esocial/eventos/demonstrativos.js";
 import { gravarCaminho } from "../../frontend/src/app/dashboard/dp/esocial/eventos/caminhos.js";
 import {
   dadosDasFontes,
   escolherFontes,
   mesclar,
 } from "../../frontend/src/app/dashboard/dp/esocial/eventos/preenchimento.js";
+import * as s1200 from "../../frontend/src/app/dashboard/dp/esocial/eventos/s1200.js";
 import * as s2200 from "../../frontend/src/app/dashboard/dp/esocial/eventos/s2200.js";
 import * as s2205 from "../../frontend/src/app/dashboard/dp/esocial/eventos/s2205.js";
 import * as s2206 from "../../frontend/src/app/dashboard/dp/esocial/eventos/s2206.js";
 import * as s2230 from "../../frontend/src/app/dashboard/dp/esocial/eventos/s2230.js";
 import * as s2298 from "../../frontend/src/app/dashboard/dp/esocial/eventos/s2298.js";
+import * as s2299 from "../../frontend/src/app/dashboard/dp/esocial/eventos/s2299.js";
 import {
+  CATEGORIAS_REMUNERACAO,
   CATEGORIAS_S2200,
   CONDICAO_INGRESSO,
   dataParaCampo,
@@ -595,5 +602,406 @@ describe("preenchimento com a situação atual", () => {
 
   it("dadosDasFontes separa os dados por tipo de evento", () => {
     assert.deepEqual(dadosDasFontes([evento("a", "S-2200", "", "", 1), evento("b", "S-2206", "", "", 2)]), { admissao: 1, contratual: 2 });
+  });
+});
+
+const RUBRICA = { codigo: "1000", tabela: "TAB1", quantidade: "", fator: "", valor: "1.500,50", indApurIR: "0" };
+
+describe("S-2299 — formulário × gerador", () => {
+  const ESTAB = "demonstrativos.0.estabelecimentos.0";
+  const { aceita, recusa, barra } = contrato(s2299, gerarXmlS2299, {
+    ...VINCULO,
+    motivo: "02",
+    data: "10/03/2026",
+    indPagtoAPI: "N",
+    pensaoTipo: "0",
+    [`${ESTAB}.nrInsc`]: "12.345.678/0001-95",
+    [`${ESTAB}.codLotacao`]: "LOT1",
+    [`${ESTAB}.grauExp`]: "1",
+    [`${ESTAB}.rubricas.0`]: RUBRICA,
+  });
+  // O que cada motivo pede; o que sobra não pode aparecer no XML.
+  const EXTRAS = {
+    sucessoraNrInsc: "11.222.333/0001-81",
+    substitutoCpf: "111.444.777-35",
+    substitutoNascimento: "01/01/1980",
+    novoCpf: "111.444.777-35",
+    indPDV: "S",
+  };
+
+  it("demissão com aviso, pensão e verbas", () => {
+    const xml = aceita({
+      dataAvisoPrevio: "10/03/2026", indPagtoAPI: "S", dataProjFimAPI: "09/04/2026",
+      pensaoTipo: "3", pensaoPercentual: "30", pensaoValor: "850,00", observacoes: "Linha um\n\n  Linha dois ",
+    });
+    assert.match(xml, /<mtvDeslig>02<\/mtvDeslig><dtDeslig>2026-03-10<\/dtDeslig><dtAvPrv>2026-03-10<\/dtAvPrv><indPagtoAPI>S<\/indPagtoAPI><dtProjFimAPI>2026-04-09</);
+    assert.match(xml, /<pensAlim>3<\/pensAlim><percAliment>30.00<\/percAliment><vrAlim>850.00</);
+    assert.match(xml, /<observacao>Linha um<\/observacao>.*<observacao>Linha dois</);
+    assert.match(xml, /<ideDmDev>RESCISAO<\/ideDmDev>.*<codLotacao>LOT1<\/codLotacao><detVerbas><codRubr>1000<\/codRubr><ideTabRubr>TAB1<\/ideTabRubr><vrRubr>1500.50<\/vrRubr><indApurIR>0<\/indApurIR><\/detVerbas><infoAgNocivo><grauExp>1</);
+  });
+
+  it("todo motivo de cada categoria é aceito, só com os grupos dele", () => {
+    const grupos = { sucessaoVinc: "11 12 13 29 37 43", transfTit: "34", mudancaCPF: "36" };
+    for (const { value: codCateg } of CATEGORIAS_S2200) {
+      const intermitente = codCateg === "111" ? { "intermitente.dias": { 3: "" } } : {};
+      for (const { value: motivo } of s2299.motivosDaCategoria(codCateg, "")) {
+        const xml = aceita({ codCateg, motivo, ...EXTRAS, ...intermitente });
+        for (const [grupo, motivos] of Object.entries(grupos)) {
+          assert.equal(xml.includes(`<${grupo}>`), motivos.split(" ").includes(motivo), `${grupo} no motivo ${motivo}`);
+        }
+      }
+    }
+  });
+
+  it("verbas e PDV só somem nos motivos que o leiaute proíbe", () => {
+    const sem = (tag) =>
+      s2299.motivosDaCategoria("101", "").map((m) => m.value)
+        .filter((motivo) => !aceita({ motivo, ...EXTRAS }).includes(tag)).join(" ");
+    assert.equal(sem("<verbasResc>"), "11 12 13 30 36 43 44");
+    assert.equal(sem("<indPDV>"), "10 11 12 13 30 36 43 44");
+    assert.doesNotMatch(aceita({ incluiVerbas: false }), /verbasResc/);
+  });
+
+  it("motivo de outra categoria", () => {
+    barra({ motivo: "34" }, "motivo");
+    barra({ motivo: "11", codCateg: "104", ...EXTRAS }, "motivo");
+    barra({ motivo: "41" }, "motivo");
+    recusa({ motivo: "" }, "motivo");
+  });
+
+  it("estatutário não leva pensão nem verbas; grau de exposição só no Regime Geral", () => {
+    const xml = aceita({ codCateg: "301", tpRegPrev: "2", motivo: "23", pensaoTipo: "2", pensaoValor: "10,00" });
+    assert.doesNotMatch(xml, /pensAlim|vrAlim|verbasResc/);
+    assert.doesNotMatch(aceita({ tpRegPrev: "3" }), /infoAgNocivo/);
+    barra({ tpRegPrev: "2" }, "tpRegPrev");
+    recusa({ [`${ESTAB}.grauExp`]: "" }, `${ESTAB}.grauExp`);
+  });
+
+  it("datas", () => {
+    aceita({ data: emDias(10) });
+    barra({ data: emDias(13) }, "data");
+    recusa({ dataAvisoPrevio: "11/03/2026" }, "dataAvisoPrevio");
+    recusa({ indPagtoAPI: "S" }, "dataProjFimAPI");
+    recusa({ indPagtoAPI: "S", dataProjFimAPI: "09/03/2026" }, "dataProjFimAPI");
+    recusa({ indPagtoAPI: "" }, "indPagtoAPI");
+    barra({ admissaoEm: "2026-03-11" }, "data");
+    barra({ retornoEm: "2026-03-11" }, "data");
+    barra({ admissaoEm: "2026-02-02", dataAvisoPrevio: "01/02/2026" }, "dataAvisoPrevio");
+    const depois = { incluiRemunApos: true, indRemun: "1", dataFimRemun: "10/06/2026" };
+    assert.match(aceita(depois), /<remunAposDeslig><indRemun>1<\/indRemun><dtFimRemun>2026-06-10</);
+    recusa({ ...depois, dataFimRemun: "10/03/2026" }, "dataFimRemun");
+    recusa({ ...depois, indRemun: "" }, "indRemun");
+  });
+
+  it("pensão, processo, sucessora, substituto, novo CPF e observações", () => {
+    recusa({ pensaoTipo: "" }, "pensaoTipo");
+    recusa({ pensaoTipo: "1", pensaoPercentual: "101" }, "pensaoPercentual");
+    recusa({ pensaoTipo: "2", pensaoValor: "0" }, "pensaoValor");
+    recusa({ nrProcTrab: "123" }, "nrProcTrab");
+    recusa({ motivo: "11" }, "sucessoraNrInsc");
+    barra({ motivo: "11", sucessoraNrInsc: "12.345.678/0002-76" }, "sucessoraNrInsc");
+    recusa({ motivo: "36", novoCpf: "111.444.777-00" }, "novoCpf");
+    barra({ motivo: "36", novoCpf: VINCULO.cpf }, "novoCpf");
+    recusa({ codCateg: "104", motivo: "34", ...EXTRAS, substitutoNascimento: "" }, "substitutoNascimento");
+    recusa({ observacoes: "x".repeat(256) }, "observacoes");
+  });
+
+  it("intermitente: dias trabalhados e horas só para pessoa física", () => {
+    const intermitente = (campos) => ({ codCateg: "111", ...campos });
+    recusa(intermitente({}), "intermitente");
+    const dias = { "intermitente.dias": { 10: "", 2: "08:00" } };
+    assert.match(aceita(intermitente(dias)), /<infoInterm><dia>2<\/dia><\/infoInterm><infoInterm><dia>10<\/dia><\/infoInterm>/);
+    assert.match(aceita(intermitente({ "intermitente.semTrabalho": true, ...dias })), /<infoInterm><dia>0<\/dia><\/infoInterm><verbasResc>/);
+    const fisica = { tpInsc: "2", nrInsc: "111.444.777-35" };
+    barra(intermitente({ ...fisica, ...dias }), "intermitente.dias.10");
+    recusa(intermitente({ ...fisica, "intermitente.dias": { 2: "24:00" } }), "intermitente.dias.2");
+    assert.match(aceita(intermitente({ ...fisica, "intermitente.dias": { 2: "08:00" } })), /<hrsTrab>0800</);
+    barra(intermitente({ data: "10/02/2026", "intermitente.dias": { 30: "" } }), "intermitente");
+  });
+
+  it("rubricas: número, tamanho, inscrição e identificador repetido", () => {
+    const rubrica = (campos) => ({ [`${ESTAB}.rubricas.1`]: { ...RUBRICA, ...campos } });
+    assert.match(
+      aceita(rubrica({ quantidade: "7,5", fator: "50", valor: "R$ 10" })),
+      /<qtdRubr>7.50<\/qtdRubr><fatorRubr>50.00<\/fatorRubr><vrRubr>10.00</,
+    );
+    for (const [campo, valor] of [
+      ["valor", ""], ["valor", "0"], ["valor", "-5"], ["valor", "abc"], ["valor", "1.500"], ["valor", "0,001"],
+      ["fator", "1000"], ["quantidade", "0"], ["codigo", ""], ["codigo", "x".repeat(31)], ["tabela", "x".repeat(9)],
+    ]) recusa(rubrica({ [campo]: valor }), `${ESTAB}.rubricas.1.${campo}`);
+    barra(rubrica({ valor: "10,555" }), `${ESTAB}.rubricas.1.valor`);
+    recusa(rubrica({ indApurIR: "" }), `${ESTAB}.rubricas.1.indApurIR`);
+    assert.doesNotMatch(aceita({ data: "30/06/2021" }), /indApurIR/);
+    recusa({ [`${ESTAB}.tpInsc`]: "4" }, `${ESTAB}.nrInsc`);
+    aceita({ [`${ESTAB}.tpInsc`]: "4", [`${ESTAB}.nrInsc`]: "123456789012" });
+    recusa({ [`${ESTAB}.codLotacao`]: " " }, `${ESTAB}.codLotacao`);
+
+    const [primeiro] = s2299.formInicial().demonstrativos;
+    const estabelecimentos = [{ ...primeiro.estabelecimentos[0], nrInsc: "12345678000195", codLotacao: "L", grauExp: "1", rubricas: [RUBRICA] }];
+    const dois = (outro) => ({ demonstrativos: [{ ...primeiro, estabelecimentos }, { ideDmDev: outro, estabelecimentos }] });
+    const semBase = contrato(s2299, gerarXmlS2299, { ...VINCULO, motivo: "02", data: "10/03/2026", indPagtoAPI: "N", pensaoTipo: "0" });
+    semBase.recusa(dois("RESCISAO"), "demonstrativos.1.ideDmDev");
+    semBase.aceita(dois(novoIdentificador(dois("x").demonstrativos.slice(0, 1), "RESCISAO")));
+  });
+
+  it("422 do gerador aponta o campo da tela", () => {
+    const form = preencherCampos(s2299.formInicial(), {
+      ...VINCULO, motivo: "02", data: "10/03/2026", indPagtoAPI: "N", pensaoTipo: "1",
+    });
+    const apontado = (mudar) => {
+      const payload = comoJson(s2299.montarPayload(form));
+      mudar(payload);
+      try {
+        gerarXmlS2299(payload);
+      } catch (e) {
+        return rotularCamposFaltando({ erro: e.message, camposFaltando: e.camposFaltando }, s2299);
+      }
+      return assert.fail("o gerador deveria recusar");
+    };
+    assert.deepEqual(apontado(() => {}), ["Percentual da pensão"]);
+    const semPensao = (p) => { p.desligamento.pensaoAlimenticia = { tipo: "0" }; };
+    assert.deepEqual(apontado((p) => { semPensao(p); delete p.desligamento.motivo; }), ["Motivo do desligamento"]);
+    const estabelecimento = { tpInsc: "1", nrInsc: "12345678000195", codLotacao: "L", rubricas: [{ codigo: "1", tabela: "T", indApurIR: "0" }] };
+    const comVerbas = (p) => {
+      semPensao(p);
+      p.verbasRescisorias = { demonstrativos: [{ ideDmDev: "R", estabelecimentos: [estabelecimento] }] };
+    };
+    assert.deepEqual(apontado(comVerbas), ["Demonstrativo 1 — Estabelecimento 1 — Rubrica 1 — valor"]);
+    assert.deepEqual(
+      apontado((p) => { comVerbas(p); estabelecimento.rubricas[0].valor = "1"; }),
+      ["Demonstrativo 1 — Estabelecimento 1 — grau de exposição a agentes nocivos"],
+    );
+    assert.deepEqual(apontado((p) => { semPensao(p); p.codCateg = "111"; }), ["Dias trabalhados no mês"]);
+  });
+
+  it("preenche com o vínculo, o local de trabalho e o desligamento do cadastro", () => {
+    const admissao = {
+      dadosAdmissao: {
+        empregador: { tpInsc: "1", nrInsc: "12345678000195" }, matricula: "MAT-9", codCateg: "101", tpRegPrev: "1",
+        dataAdmissao: "02/02/2026", localTrabalho: { tpInsc: "4", nrInsc: "123456789012" },
+      },
+    };
+    const funcionario = { cpf: "52998224725", data_desligamento: "2026-03-10" };
+    const form = mesclar(s2299.formInicial(), s2299.formInicial(), s2299.preencher({ funcionario, admissao }));
+    assert.equal(form.data, "10/03/2026");
+    assert.equal(form.admissaoEm, "2026-02-02");
+    assert.equal(form.matricula, "MAT-9");
+    const [estabelecimento] = form.demonstrativos[0].estabelecimentos;
+    assert.deepEqual([estabelecimento.tpInsc, estabelecimento.nrInsc], ["4", "123456789012"]);
+
+    // Depois da reintegração, a data antiga do cadastro não serve.
+    const reintegracao = { dataRetorno: "01/05/2026" };
+    const outra = mesclar(s2299.formInicial(), s2299.formInicial(), s2299.preencher({ funcionario, admissao, reintegracao }));
+    assert.equal(outra.data, "");
+    assert.equal(outra.retornoEm, "2026-05-01");
+  });
+});
+
+describe("S-1200 — formulário × gerador", () => {
+  const ESTAB = "demonstrativos.0.estabelecimentos.0";
+  const REMUN = `${ESTAB}.remuneracoes.0`;
+  const BASE = {
+    nrInsc: VINCULO.nrInsc,
+    cpf: VINCULO.cpf,
+    perApur: "03/2026",
+    "demonstrativos.0.codCateg": "101",
+    [`${ESTAB}.nrInsc`]: "12.345.678/0001-95",
+    [`${ESTAB}.codLotacao`]: "LOT1",
+    [`${REMUN}.matricula`]: "MAT-001",
+    [`${REMUN}.grauExp`]: "1",
+    [`${REMUN}.rubricas.0`]: RUBRICA,
+  };
+  const { aceita, recusa, barra } = contrato(s1200, gerarXmlS1200, BASE);
+  const categoria = (codCateg, campos) => ({ "demonstrativos.0.codCateg": codCateg, ...campos });
+  const AUTONOMO = { semCadastro: true, nome: "JOAO DE TESTE", dataNascimento: "01/01/1980" };
+  const OCUPACAO = "demonstrativos.0.infoComplCont";
+
+  it("folha do mês", () => {
+    const xml = aceita();
+    assert.match(xml, /<indApuracao>1<\/indApuracao><perApur>2026-03<\/perApur>/);
+    assert.match(xml, /<ideDmDev>FOLHA<\/ideDmDev><codCateg>101<\/codCateg>.*<remunPerApur><matricula>MAT-001<\/matricula><itensRemun><codRubr>1000</);
+    assert.match(xml, /<vrRubr>1500.50<\/vrRubr><indApurIR>0<\/indApurIR><\/itensRemun><infoAgNocivo><grauExp>1</);
+    assert.doesNotMatch(xml, /infoComplem|infoComplCont|infoInterm|qtdDiasAv|indSimples/);
+  });
+
+  it("competência", () => {
+    const mes = hojeIso().slice(0, 7).split("-").reverse().join("/");
+    aceita({ perApur: mes });
+    const [ano] = hojeIso().split("-").map(Number);
+    barra({ perApur: `01/${ano + 1}` }, "perApur");
+    recusa({ perApur: "2026" }, "perApur");
+    recusa({ perApur: "13/2026" }, "perApur");
+    assert.match(aceita({ indApuracao: "2", perApur: "2025" }), /<indApuracao>2<\/indApuracao><perApur>2025</);
+    recusa({ indApuracao: "2", perApur: "03/2026" }, "perApur");
+    barra({ indApuracao: "2", perApur: String(ano + 1) }, "perApur");
+    assert.doesNotMatch(aceita({ perApur: "06/2021" }), /indApurIR/);
+    assert.doesNotMatch(aceita({ indApuracao: "2", perApur: "2020" }), /indApurIR/);
+    assert.match(aceita({ perApur: "07/2021" }), /indApurIR/);
+  });
+
+  it("toda categoria oferecida é aceita, com e sem cadastro no eSocial", () => {
+    const comVinculo = new Set(CATEGORIAS_S2200.map((c) => c.value));
+    for (const { value } of CATEGORIAS_REMUNERACAO) {
+      const campos = categoria(value, {
+        [`${ESTAB}.qtdDiasAvulso`]: "10", [`${OCUPACAO}.codCBO`]: "252105", "intermitente.dias": { 3: "" },
+      });
+      const xml = aceita(campos);
+      assert.doesNotMatch(xml, /infoComplCont/);
+      assert.equal(xml.includes("<qtdDiasAv>"), value.startsWith("2"));
+      if (comVinculo.has(value)) barra({ ...campos, ...AUTONOMO }, "demonstrativos.0.codCateg");
+      else assert.doesNotMatch(aceita({ ...campos, ...AUTONOMO }), /<matricula>/);
+    }
+  });
+
+  it("autônomo: nome, nascimento e CBO; sem matrícula nem grau de exposição", () => {
+    const autonomo = categoria("701", { ...AUTONOMO, [`${OCUPACAO}.codCBO`]: "2521-05", [`${OCUPACAO}.natAtividade`]: "1" });
+    const xml = aceita(autonomo);
+    assert.match(xml, /<infoComplem><nmTrab>JOAO DE TESTE<\/nmTrab><dtNascto>1980-01-01</);
+    assert.match(xml, /<infoComplCont><codCBO>252105<\/codCBO><natAtividade>1<\/natAtividade><\/infoComplCont>/);
+    assert.doesNotMatch(xml, /matricula|infoAgNocivo/);
+    recusa({ ...autonomo, nome: "" }, "nome");
+    recusa({ ...autonomo, dataNascimento: "" }, "dataNascimento");
+    barra({ ...autonomo, dataNascimento: emDias(3) }, "dataNascimento");
+    barra({ ...autonomo, [`${OCUPACAO}.codCBO`]: "" }, `${OCUPACAO}.codCBO`);
+    const bolsista = categoria("903", AUTONOMO);
+    assert.doesNotMatch(aceita(bolsista), /infoComplCont/);
+    barra({ ...bolsista, [`${OCUPACAO}.natAtividade`]: "2" }, `${OCUPACAO}.codCBO`);
+  });
+
+  it("matrícula, grau de exposição, avulso, Simples e intermitente", () => {
+    barra({ [`${REMUN}.matricula`]: "" }, `${REMUN}.matricula`);
+    recusa({ [`${REMUN}.matricula`]: "x".repeat(31) }, `${REMUN}.matricula`);
+    recusa({ [`${REMUN}.grauExp`]: "" }, `${REMUN}.grauExp`);
+    aceita(categoria("723", { [`${REMUN}.grauExp`]: "", [`${REMUN}.matricula`]: "" }));
+    barra(categoria("201", {}), `${ESTAB}.qtdDiasAvulso`);
+    recusa(categoria("201", { [`${ESTAB}.qtdDiasAvulso`]: "32" }), `${ESTAB}.qtdDiasAvulso`);
+    assert.match(aceita({ [`${REMUN}.indSimples`]: "3" }), /<indSimples>3</);
+    recusa(categoria("111", {}), "intermitente");
+    const dias = { "intermitente.dias": { 5: "" } };
+    assert.match(aceita(categoria("111", dias)), /<infoInterm><dia>5</);
+    assert.doesNotMatch(aceita(categoria("111", { ...dias, indApuracao: "2", perApur: "2025" })), /infoInterm/);
+    recusa({ "demonstrativos.0.codCateg": "" }, "demonstrativos.0.codCateg");
+    recusa({ [`${REMUN}.rubricas.0`]: { ...RUBRICA, valor: "" } }, `${REMUN}.rubricas.0.valor`);
+  });
+
+  it("segurado especial: dias do contribuinte individual rural", () => {
+    const fisica = categoria("701", {
+      ...AUTONOMO, tpInsc: "2", nrInsc: "111.444.777-35",
+      [`${OCUPACAO}.codCBO`]: "621005", [`${OCUPACAO}.natAtividade`]: "2", [`${OCUPACAO}.qtdDiasTrab`]: "12",
+    });
+    assert.match(aceita(fisica), /<qtdDiasTrab>12</);
+    recusa({ ...fisica, [`${OCUPACAO}.qtdDiasTrab`]: "32" }, `${OCUPACAO}.qtdDiasTrab`);
+    assert.doesNotMatch(aceita({ ...fisica, [`${OCUPACAO}.natAtividade`]: "1" }), /qtdDiasTrab/);
+  });
+
+  it("422 do gerador aponta o campo da tela", () => {
+    const payload = comoJson(s1200.montarPayload(preencherCampos(s1200.formInicial(), BASE)));
+    const apontado = (mudar) => {
+      const copia = comoJson(payload);
+      mudar(copia);
+      try {
+        gerarXmlS1200(copia);
+      } catch (e) {
+        return rotularCamposFaltando({ erro: e.message, camposFaltando: e.camposFaltando }, s1200);
+      }
+      return assert.fail("o gerador deveria recusar");
+    };
+    const remuneracao = (p) => p.demonstrativos[0].estabelecimentos[0].remuneracoes[0];
+    assert.deepEqual(apontado((p) => { delete p.perApur; delete p.cpf; }), ["Competência", "CPF do trabalhador"]);
+    assert.deepEqual(apontado((p) => { p.infoComplementar = { nome: "JOAO" }; }), ["Data de nascimento"]);
+    assert.deepEqual(
+      apontado((p) => { delete remuneracao(p).rubricas[0].tabela; }),
+      ["Demonstrativo 1 — Estabelecimento 1 — Remuneração 1 — Rubrica 1 — tabela"],
+    );
+    assert.deepEqual(
+      apontado((p) => { p.demonstrativos[0].infoComplCont = { natAtividade: 1 }; }),
+      ["Demonstrativo 1 — CBO"],
+    );
+  });
+
+  it("da última remuneração vem a estrutura, nunca os valores", () => {
+    const anterior = comoJson(s1200.montarPayload(preencherCampos(s1200.formInicial(), {
+      ...BASE, [`${REMUN}.rubricas.0`]: { ...RUBRICA, quantidade: "30", fator: "50" }, [`${REMUN}.indSimples`]: "2",
+    })));
+    const admissao = {
+      dadosAdmissao: { empregador: { tpInsc: "1", nrInsc: "12345678000195" }, matricula: "MAT-001", codCateg: "101" },
+    };
+    const abrir = (fontes) => mesclar(s1200.formInicial(), s1200.formInicial(), s1200.preencher(fontes));
+    const funcionario = { cpf: "52998224725", nome: "MARIA DE TESTE" };
+
+    const form = abrir({ funcionario, admissao, remuneracao: anterior });
+    assert.equal(form.perApur, "");
+    const [demonstrativo] = form.demonstrativos;
+    const [remuneracao] = demonstrativo.estabelecimentos[0].remuneracoes;
+    assert.equal(demonstrativo.estabelecimentos[0].codLotacao, "LOT1");
+    assert.deepEqual([remuneracao.matricula, remuneracao.indSimples, remuneracao.grauExp], ["MAT-001", "2", "1"]);
+    assert.deepEqual(remuneracao.rubricas, [{ ...RUBRICA, valor: "" }]);
+
+    // Categoria alterada no contrato depois da última remuneração.
+    const contratual = { matricula: "MAT-001", codCateg: "103" };
+    assert.equal(abrir({ funcionario, admissao, contratual, remuneracao: anterior }).demonstrativos[0].codCateg, "103");
+
+    // Sem remuneração anterior, ou com a do 13º, começa pelo vínculo.
+    for (const remuneracaoAnterior of [undefined, { ...anterior, indApuracao: "2" }]) {
+      const [novo] = abrir({ funcionario, admissao, remuneracao: remuneracaoAnterior }).demonstrativos;
+      assert.equal(novo.codCateg, "101");
+      assert.equal(novo.estabelecimentos[0].remuneracoes[0].matricula, "MAT-001");
+      assert.equal(novo.estabelecimentos[0].remuneracoes[0].rubricas[0].codigo, "");
+    }
+
+    // Autônomo cadastrado como funcionário: nome, nascimento e CBO vêm da última remuneração.
+    const doAutonomo = comoJson(s1200.montarPayload(preencherCampos(s1200.formInicial(), {
+      ...BASE, ...categoria("701", { ...AUTONOMO, [`${OCUPACAO}.codCBO`]: "252105" }),
+    })));
+    const autonomo = abrir({ funcionario, remuneracao: doAutonomo });
+    assert.equal(autonomo.semCadastro, true);
+    assert.equal(autonomo.nome, "JOAO DE TESTE");
+    assert.equal(autonomo.nrInsc, "12345678000195");
+    assert.equal(autonomo.demonstrativos[0].infoComplCont.codCBO, "252105");
+  });
+});
+
+describe("S-2200 — temporário e aprendiz pela categoria", () => {
+  const gerar = ({ funcionario, dadosAdmissao }) => gerarXmlS2200(funcionario, dadosAdmissao);
+  const { aceita, recusa, barra } = contrato({ ...s2200, rotulo: rotuloDoBloco }, gerar, ADMISSAO);
+  const T = "dadosAdmissao.trabalhadorTemporario";
+  const TEMPORARIO = {
+    "dadosAdmissao.codCateg": "106",
+    "dadosAdmissao.duracao.tpContr": "2",
+    "dadosAdmissao.duracao.dataTermino": "02/06/2026",
+    "dadosAdmissao.duracao.clausulaAssecuratoria": "N",
+    ...comEndereco("dadosAdmissao.localTrabalho.endereco"),
+    [`${T}.hipoteseLegal`]: "2",
+    [`${T}.justificativa`]: "Demanda sazonal",
+    [`${T}.estabelecimentoVinculo.nrInsc`]: "11.222.333/0001-81",
+  };
+
+  it("temporário leva o tomador e, na substituição, quem será substituído", () => {
+    const xml = aceita({ ...TEMPORARIO, [`${T}.trabalhadoresSubstituidos`]: "111.444.777-35" });
+    assert.match(xml, /<trabTemporario><hipLeg>2<\/hipLeg><justContr>Demanda sazonal<\/justContr><ideEstabVinc><tpInsc>1<\/tpInsc><nrInsc>11222333000181</);
+    assert.doesNotMatch(xml, /ideTrabSubstituido/);
+    const substituicao = { ...TEMPORARIO, [`${T}.hipoteseLegal`]: "1" };
+    recusa(substituicao, "trabalhadorTemporario.trabalhadoresSubstituidos");
+    recusa({ ...substituicao, [`${T}.trabalhadoresSubstituidos`]: "123" }, "trabalhadorTemporario.trabalhadoresSubstituidos");
+    assert.match(
+      aceita({ ...substituicao, [`${T}.trabalhadoresSubstituidos`]: "111.444.777-35, 529.982.247-25" }),
+      /<cpfTrabSubst>11144477735<.*<cpfTrabSubst>52998224725</,
+    );
+  });
+
+  it("temporário incompleto ou com o próprio empregador como tomador", () => {
+    recusa({ ...TEMPORARIO, [`${T}.hipoteseLegal`]: "" }, "trabalhadorTemporario.hipoteseLegal");
+    recusa({ ...TEMPORARIO, [`${T}.justificativa`]: " " }, "trabalhadorTemporario.justificativa");
+    recusa({ ...TEMPORARIO, [`${T}.estabelecimentoVinculo.nrInsc`]: "" }, "trabalhadorTemporario.estabelecimentoVinculo.nrInsc");
+    barra({ ...TEMPORARIO, [`${T}.estabelecimentoVinculo.nrInsc`]: "12345678000195" }, "trabalhadorTemporario.estabelecimentoVinculo.nrInsc");
+    assert.doesNotMatch(aceita({ ...TEMPORARIO, "dadosAdmissao.codCateg": "101" }), /trabTemporario/);
+  });
+
+  it("aprendiz: dados obrigatórios para a categoria 103, e só para ela", () => {
+    const aprendiz = { "dadosAdmissao.codCateg": "103", "dadosAdmissao.aprendiz.indAprend": "1", "dadosAdmissao.aprendiz.cnpjEntQual": "11.222.333/0001-81" };
+    assert.match(aceita(aprendiz), /<aprend><indAprend>1</);
+    barra({ "dadosAdmissao.codCateg": "103" }, "aprendiz.indAprend");
+    aceita({ "dadosAdmissao.codCateg": "103", "dadosAdmissao.dataAdmissao": "02/01/2024" });
+    assert.doesNotMatch(aceita({ ...aprendiz, "dadosAdmissao.codCateg": "101" }), /<aprend>/);
   });
 });

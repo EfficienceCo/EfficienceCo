@@ -4,6 +4,8 @@ const NOMES = {
   'S-2200': 'a admissão (S-2200)',
   'S-2205': 'a alteração cadastral (S-2205)',
   'S-2206': 'a alteração de contrato (S-2206)',
+  'S-2298': 'a reintegração (S-2298)',
+  'S-1200': 'as rubricas da última remuneração (S-1200)',
 };
 
 function textoDaOrigem({ estado, eventos }) {
