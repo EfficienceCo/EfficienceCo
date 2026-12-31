@@ -267,6 +267,30 @@ export const MOTIVOS_AFASTAMENTO = [
   { value: '53', label: '53 — Gestante/lactante afastada de atividade insalubre', categorias: '1XX 3XX 4XX' },
 ];
 
+// Campos do S-2230 que dependem do motivo.
+export const TP_ACID_TRANSITO = [
+  { value: '1', label: '1 — Atropelamento' },
+  { value: '2', label: '2 — Colisão' },
+  { value: '3', label: '3 — Outros' },
+];
+
+export const ONUS_REMUNERACAO = [
+  { value: '1', label: '1 — Só do empregador' },
+  { value: '2', label: '2 — Só do sindicato' },
+  { value: '3', label: '3 — Parte do empregador, com a diferença paga pelo sindicato' },
+];
+
+// Tipo de reintegração (S-2298).
+export const TP_REINTEGRACAO = [
+  { value: '1', label: '1 — Reintegração por decisão judicial' },
+  { value: '2', label: '2 — Reintegração por anistia legal' },
+  { value: '3', label: '3 — Reversão de servidor público (só administração pública)' },
+  { value: '4', label: '4 — Recondução de servidor público (só administração pública)' },
+  { value: '5', label: '5 — Reinclusão de militar (só administração pública)' },
+  { value: '6', label: '6 — Revisão de reforma de militar (só administração pública)' },
+  { value: '9', label: '9 — Outros' },
+];
+
 export const MOTIVOS_DESLIGAMENTO = [
   { value: '01', label: '01 — Rescisão com justa causa, por iniciativa do empregador' },
   { value: '02', label: '02 — Rescisão sem justa causa, por iniciativa do empregador' },
@@ -414,4 +438,24 @@ export function parseValorMonetario(valor) {
   }
   const numero = Number(s);
   return Number.isFinite(numero) ? numero : NaN;
+}
+
+/** "dd/mm/aaaa" ou "aaaa-mm-dd" em "aaaa-mm-dd", para comparar datas. Vazio se inválida. */
+export function dataParaIso(valor) {
+  const texto = String(valor ?? '').trim();
+  if (!validarDataCivil(texto)) return '';
+  return texto.includes('/') ? texto.split('/').reverse().join('-') : texto;
+}
+
+/** Data ISO (com ou sem hora) em "dd/mm/aaaa", o formato dos campos. Vazio se inválida. */
+export function dataParaCampo(valor) {
+  const iso = String(valor ?? '').slice(0, 10);
+  return /^\d{4}-/.test(iso) && validarDataCivil(iso) ? iso.split('-').reverse().join('/') : '';
+}
+
+/** Dia de hoje, mais `dias`, em "aaaa-mm-dd" no fuso do navegador. */
+export function hojeIso(dias = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + dias);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }

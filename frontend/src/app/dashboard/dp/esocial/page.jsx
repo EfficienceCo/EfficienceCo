@@ -12,30 +12,32 @@ import {
   listarEventosEsocial,
   listarFuncionarios,
 } from '../../../../services/esocial.service';
-import { CATALOGO_ESOCIAL } from '../../../../lib/esocial-catalogo';
+import { CATALOGO_ESOCIAL, EFEITO_NO_CADASTRO } from '../../../../lib/esocial-catalogo';
 import { obterMensagemErro } from '../../../../lib/erros';
 import { normalizarLista, obterIdCliente, obterNomeCliente } from '../../../../lib/respostas';
 import { EVENTOS_COM_FORMULARIO } from './eventos';
+import { rotularCamposFaltando } from './eventos/campos-faltando';
+import Historico from './Historico';
+import OrigemDados from './OrigemDados';
 import PassoFormulario from './PassoFormulario';
 import PassoRevisao from './PassoRevisao';
 import PassoSelecionarEvento from './PassoSelecionarEvento';
+import { useFormularios } from './useFormularios';
 
 const PERFIL_ADMIN_EFFICIENCE = 'admin_efficience';
-const TIPO_REFERENCIA = 'S-2200';
+// Quem cria, aprova e transmite. Os demais perfis só consultam o histórico e baixam o XML.
+const PERFIS_GERENCIAM = new Set([PERFIL_ADMIN_EFFICIENCE, 'admin_cliente']);
+const TIPO_INICIAL = 'S-2200';
 
 function obterCodigoErro(error) {
   return error?.response?.data?.codigo || null;
-}
-
-function obterCamposFaltando(error) {
-  const campos = error?.response?.data?.camposFaltando;
-  return Array.isArray(campos) ? campos : [];
 }
 
 export default function EsocialPage() {
   const router = useRouter();
   const { isAuthenticated, isLoading, user } = useAuth();
   const isAdminEfficience = user?.perfil === PERFIL_ADMIN_EFFICIENCE;
+  const podeGerir = PERFIS_GERENCIAM.has(user?.perfil);
 
   const [clientes, setClientes] = useState([]);
   const [isLoadingClientes, setIsLoadingClientes] = useState(false);
@@ -44,13 +46,14 @@ export default function EsocialPage() {
   const clienteIdEfetivo = isAdminEfficience ? clienteId : user?.cliente_id || null;
 
   const [passo, setPasso] = useState(1);
-  const [tipoEvento, setTipoEvento] = useState(TIPO_REFERENCIA);
+  const [tipoEvento, setTipoEvento] = useState(TIPO_INICIAL);
   const [funcionarioId, setFuncionarioId] = useState('');
   const [funcionarios, setFuncionarios] = useState([]);
+  const [isLoadingFuncionarios, setIsLoadingFuncionarios] = useState(false);
   const [erroFuncionarios, setErroFuncionarios] = useState('');
 
-  const [form, setForm] = useState(EVENTOS_COM_FORMULARIO[TIPO_REFERENCIA].formInicial);
-  const [tentouRevisar, setTentouRevisar] = useState(false);
+  const { formularios, abrir: abrirFormulario, setForm, limpar: limparFormularios } = useFormularios();
+  const [chaveRevisada, setChaveRevisada] = useState('');
 
   const [historico, setHistorico] = useState([]);
   const [isLoadingHistorico, setIsLoadingHistorico] = useState(false);
@@ -65,14 +68,21 @@ export default function EsocialPage() {
   const [avisoAprovacao, setAvisoAprovacao] = useState('');
   const [isBaixando, setIsBaixando] = useState(false);
   const [erroDownload, setErroDownload] = useState('');
+  const [isTransmitindo, setIsTransmitindo] = useState(false);
 
   const metaEvento = CATALOGO_ESOCIAL[tipoEvento];
   const exigeFuncionario = Boolean(metaEvento?.requerFuncionario);
   const geradorDisponivel = Boolean(metaEvento?.geradorDisponivel);
 
-  const { titulo, validarFormulario, montarPayload, Formulario } = EVENTOS_COM_FORMULARIO[TIPO_REFERENCIA];
-  const errosValidacao = useMemo(() => validarFormulario(form), [form, validarFormulario]);
-  const formValido = Object.keys(errosValidacao).length === 0;
+  const definicao = EVENTOS_COM_FORMULARIO[tipoEvento];
+  const chaveFormulario = `${tipoEvento}|${exigeFuncionario ? funcionarioId : ''}`;
+  const { form, origem } = formularios[chaveFormulario] || {};
+  const tentouRevisar = chaveRevisada === chaveFormulario;
+  const errosValidacao = useMemo(
+    () => (form && definicao ? definicao.validarFormulario(form) : {}),
+    [form, definicao],
+  );
+  const formValido = Boolean(form) && Object.keys(errosValidacao).length === 0;
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -122,12 +132,13 @@ export default function EsocialPage() {
 
   // Funcionários só são necessários para eventos que exigem (S-2200 não exige).
   useEffect(() => {
-    if (!clienteIdEfetivo || !exigeFuncionario) {
+    setErroFuncionarios('');
+    if (!clienteIdEfetivo || !exigeFuncionario || !podeGerir) {
       setFuncionarios([]);
-      setErroFuncionarios('');
       return;
     }
     let ativo = true;
+    setIsLoadingFuncionarios(true);
     (async () => {
       try {
         const data = await listarFuncionarios({ clienteId: clienteIdEfetivo });
@@ -136,35 +147,44 @@ export default function EsocialPage() {
         if (ativo) {
           setFuncionarios([]);
           setErroFuncionarios(
-            obterMensagemErro(error, 'Cadastro de funcionários ainda não disponível (ES-5).'),
+            obterMensagemErro(error, 'Não foi possível carregar os funcionários.'),
           );
         }
+      } finally {
+        if (ativo) setIsLoadingFuncionarios(false);
       }
     })();
     return () => {
       ativo = false;
+      setIsLoadingFuncionarios(false);
     };
-  }, [clienteIdEfetivo, exigeFuncionario]);
+  }, [clienteIdEfetivo, exigeFuncionario, podeGerir]);
 
   // -- navegação do wizard --------------------------------------------
   function irParaFormulario() {
     setErroSubmit(null);
+    abrirFormulario({
+      chave: chaveFormulario,
+      tipoEvento,
+      clienteId: clienteIdEfetivo,
+      funcionario: exigeFuncionario ? funcionarios.find((f) => f.id === funcionarioId) : null,
+    });
     setPasso(2);
   }
 
   async function handleRevisar() {
-    setTentouRevisar(true);
+    setChaveRevisada(chaveFormulario);
     if (!formValido) return;
     setErroSubmit(null);
     setIsSubmetendo(true);
     try {
-      const evento = await criarEventoEsocial({
+      const rascunho = await criarEventoEsocial({
         clienteId: clienteIdEfetivo,
         funcionarioId: exigeFuncionario ? funcionarioId || undefined : undefined,
         tipoEvento,
-        dadosFormulario: montarPayload(form),
+        dadosFormulario: definicao.montarPayload(form),
       });
-      setEventoAtual(evento);
+      setEventoAtual(rascunho);
       setAvisoAprovacao('');
       setErroAprovar('');
       setErroDownload('');
@@ -174,7 +194,7 @@ export default function EsocialPage() {
       setErroSubmit({
         codigo: obterCodigoErro(error),
         mensagem: obterMensagemErro(error, 'Não foi possível gerar o rascunho do evento.'),
-        camposFaltando: obterCamposFaltando(error),
+        camposFaltando: rotularCamposFaltando(error?.response?.data, definicao),
       });
     } finally {
       setIsSubmetendo(false);
@@ -206,6 +226,20 @@ export default function EsocialPage() {
     }
   }
 
+  // Ignora a resposta se a pessoa já abriu outro evento.
+  function atualizarEvento(atualizado) {
+    setEventoAtual((atual) => (atual?.id === atualizado.id ? { ...atual, ...atualizado } : atual));
+    carregarHistorico();
+  }
+
+  async function recarregarEvento(id) {
+    try {
+      atualizarEvento(await buscarEventoEsocial(id));
+    } catch {
+      // Fica a mensagem do erro que levou a recarregar.
+    }
+  }
+
   async function handleAprovar() {
     if (!eventoAtual?.id) return;
     setIsAprovando(true);
@@ -218,6 +252,8 @@ export default function EsocialPage() {
       carregarHistorico();
     } catch (error) {
       setErroAprovar(obterMensagemErro(error, 'Não foi possível aprovar o evento.'));
+      // Outra pessoa já aprovou: mostra o evento como está agora.
+      if (error?.response?.status === 409) await recarregarEvento(eventoAtual.id);
     } finally {
       setIsAprovando(false);
     }
@@ -245,14 +281,14 @@ export default function EsocialPage() {
     }
   }
 
-  async function abrirEventoDoHistorico(evento) {
+  async function abrirEventoDoHistorico(resumo) {
     setErroSubmit(null);
     setErroAprovar('');
     setErroDownload('');
     try {
-      const detalhe = await buscarEventoEsocial(evento.id);
+      const detalhe = await buscarEventoEsocial(resumo.id);
       setEventoAtual(detalhe);
-      setTipoEvento(detalhe.tipo_evento || evento.tipo_evento || TIPO_REFERENCIA);
+      setTipoEvento(detalhe.tipo_evento || resumo.tipo_evento || TIPO_INICIAL);
       setAvisoAprovacao('');
       setPasso(detalhe.status === 'rascunho' ? 3 : 'pos-aprovacao');
     } catch (error) {
@@ -261,9 +297,9 @@ export default function EsocialPage() {
   }
 
   function reiniciarWizard() {
-    setForm(EVENTOS_COM_FORMULARIO[TIPO_REFERENCIA].formInicial());
-    setTentouRevisar(false);
-    setTipoEvento(TIPO_REFERENCIA);
+    limparFormularios();
+    setChaveRevisada('');
+    setTipoEvento(TIPO_INICIAL);
     setFuncionarioId('');
     setEventoAtual(null);
     setErroSubmit(null);
@@ -286,34 +322,37 @@ export default function EsocialPage() {
       <header>
         <h1 className="text-2xl font-semibold text-zinc-900">eSocial</h1>
         <p className="mt-1 text-sm text-zinc-500">
-          Gere, revise e aprove os eventos do eSocial. A aprovação humana é obrigatória antes de
-          qualquer download ou transmissão.
+          {podeGerir
+            ? 'Gere, revise e aprove os eventos do eSocial. A aprovação humana é obrigatória antes de qualquer download ou transmissão.'
+            : 'Seu perfil está em modo leitura: consulte os eventos e baixe o XML dos que já foram aprovados.'}
         </p>
       </header>
 
       {/* Passos */}
-      <ol className="flex flex-wrap gap-2 text-xs font-medium">
-        {[
-          { n: 1, label: '1. Selecionar evento' },
-          { n: 2, label: '2. Preencher formulário' },
-          { n: 3, label: '3. Revisão e aprovação' },
-        ].map((item) => {
-          const ativo =
-            passo === item.n || (item.n === 3 && passo === 'pos-aprovacao');
-          return (
-            <li
-              key={item.n}
-              className={`rounded-full px-3 py-1 ring-1 ${
-                ativo
-                  ? 'bg-zinc-900 text-white ring-zinc-900'
-                  : 'bg-white text-zinc-500 ring-zinc-200'
-              }`}
-            >
-              {item.label}
-            </li>
-          );
-        })}
-      </ol>
+      {podeGerir ? (
+        <ol className="flex flex-wrap gap-2 text-xs font-medium">
+          {[
+            { n: 1, label: '1. Selecionar evento' },
+            { n: 2, label: '2. Preencher formulário' },
+            { n: 3, label: '3. Revisão e aprovação' },
+          ].map((item) => {
+            const ativo =
+              passo === item.n || (item.n === 3 && passo === 'pos-aprovacao');
+            return (
+              <li
+                key={item.n}
+                className={`rounded-full px-3 py-1 ring-1 ${
+                  ativo
+                    ? 'bg-zinc-900 text-white ring-zinc-900'
+                    : 'bg-white text-zinc-500 ring-zinc-200'
+                }`}
+              >
+                {item.label}
+              </li>
+            );
+          })}
+        </ol>
+      ) : null}
 
       {/* Seletor de cliente (admin_efficience) */}
       {isAdminEfficience ? (
@@ -326,7 +365,7 @@ export default function EsocialPage() {
                 setClienteId(evento.target.value || null);
                 reiniciarWizard();
               }}
-              disabled={isLoadingClientes || Boolean(erroClientes)}
+              disabled={isLoadingClientes || isTransmitindo || Boolean(erroClientes)}
               className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <option value="">
@@ -354,27 +393,33 @@ export default function EsocialPage() {
         </section>
       ) : (
         <>
-          {passo === 1 ? (
+          {passo === 1 && podeGerir ? (
             <PassoSelecionarEvento
               tipoEvento={tipoEvento}
               onSelecionar={setTipoEvento}
               exigeFuncionario={exigeFuncionario}
               geradorDisponivel={geradorDisponivel}
               funcionarios={funcionarios}
+              isLoadingFuncionarios={isLoadingFuncionarios}
               funcionarioId={funcionarioId}
               onSelecionarFuncionario={setFuncionarioId}
               erroFuncionarios={erroFuncionarios}
               onAvancar={irParaFormulario}
+            />
+          ) : null}
+
+          {passo === 1 ? (
+            <Historico
               historico={historico}
-              isLoadingHistorico={isLoadingHistorico}
-              erroHistorico={erroHistorico}
+              isLoading={isLoadingHistorico}
+              erro={erroHistorico}
               onAbrirEvento={abrirEventoDoHistorico}
             />
           ) : null}
 
-          {passo === 2 ? (
+          {passo === 2 && form ? (
             <PassoFormulario
-              titulo={titulo}
+              titulo={definicao.titulo}
               erros={errosValidacao}
               mostrarErros={tentouRevisar}
               onVoltar={() => setPasso(1)}
@@ -385,7 +430,19 @@ export default function EsocialPage() {
               onConfirmarEsocialConfigurado={handleConfirmarEsocialConfigurado}
               isConfigurandoEsocial={isConfigurandoEsocial}
             >
-              <Formulario form={form} setForm={setForm} />
+              <OrigemDados origem={origem} />
+              {EFEITO_NO_CADASTRO[tipoEvento] ? (
+                <p className="rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-900 ring-1 ring-sky-200">
+                  {EFEITO_NO_CADASTRO[tipoEvento]}
+                </p>
+              ) : null}
+              <definicao.Formulario
+                form={form}
+                setForm={(valor) => setForm(chaveFormulario, valor)}
+                erros={errosValidacao}
+                mostrarErros={tentouRevisar}
+                faltando={erroSubmit?.camposFaltando || []}
+              />
             </PassoFormulario>
           ) : null}
 
@@ -403,6 +460,10 @@ export default function EsocialPage() {
               isBaixando={isBaixando}
               erroDownload={erroDownload}
               onNovoEvento={reiniciarWizard}
+              podeGerir={podeGerir}
+              isTransmitindo={isTransmitindo}
+              setIsTransmitindo={setIsTransmitindo}
+              onTransmitido={atualizarEvento}
             />
           ) : null}
         </>

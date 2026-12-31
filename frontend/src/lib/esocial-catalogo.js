@@ -2,9 +2,9 @@
 // Fonte da verdade: backend/src/utils/esocial-catalogo.util.js (#ES-4).
 // Aqui adicionamos só o que a tela do wizard (#ES-10) precisa: rótulo do grupo
 // e a flag `geradorDisponivel` — liga quando o wizard tem o formulário do
-// evento; hoje só o S-2200. O backend já gera S-2299 e S-1200 (#648), mas
-// ainda sem formulário aqui. Os demais códigos recebem 422
-// (EVENTO_NAO_SUPORTADO) até cada gerador ser implementado.
+// evento. O backend já gera S-2205, S-2206, S-2299 e S-1200, ainda sem
+// formulário aqui (#818). Os demais códigos recebem 422 (EVENTO_NAO_SUPORTADO)
+// até cada gerador ser implementado.
 
 export const GRUPOS_ESOCIAL = {
   2: 'Grupo 2 — Eventos não periódicos',
@@ -19,8 +19,8 @@ export const CATALOGO_ESOCIAL = {
   'S-2200': { grupo: 2, nome: 'Admissão', requerFuncionario: false, geradorDisponivel: true },
   'S-2205': { grupo: 2, nome: 'Alteração de dados cadastrais', requerFuncionario: true, geradorDisponivel: false },
   'S-2206': { grupo: 2, nome: 'Alteração de contrato de trabalho', requerFuncionario: true, geradorDisponivel: false },
-  'S-2230': { grupo: 2, nome: 'Afastamento temporário', requerFuncionario: true, geradorDisponivel: false },
-  'S-2298': { grupo: 2, nome: 'Reintegração', requerFuncionario: true, geradorDisponivel: false },
+  'S-2230': { grupo: 2, nome: 'Afastamento temporário', requerFuncionario: true, geradorDisponivel: true },
+  'S-2298': { grupo: 2, nome: 'Reintegração', requerFuncionario: true, geradorDisponivel: true },
   'S-2299': { grupo: 2, nome: 'Desligamento', requerFuncionario: true, geradorDisponivel: false },
   'S-2210': { grupo: 3, nome: 'Comunicação de Acidente de Trabalho (CAT)', requerFuncionario: true, geradorDisponivel: false },
   'S-2220': { grupo: 3, nome: 'Monitoramento da Saúde do Trabalhador (ASO)', requerFuncionario: true, geradorDisponivel: false },
@@ -28,6 +28,16 @@ export const CATALOGO_ESOCIAL = {
   'S-1200': { grupo: 4, nome: 'Remuneração mensal', requerFuncionario: false, geradorDisponivel: false },
   'S-1210': { grupo: 4, nome: 'Pagamentos', requerFuncionario: false, geradorDisponivel: false },
   'S-1299': { grupo: 4, nome: 'Fechamento dos eventos periódicos', requerFuncionario: false, geradorDisponivel: false },
+};
+
+// O que a aprovação faz (ou não faz) no cadastro do funcionário. Só o S-2200 e o S-2299
+// têm efeito automático no backend.
+export const EFEITO_NO_CADASTRO = {
+  'S-2205': 'Aprovar este evento não atualiza o cadastro do funcionário. Altere os dados no cadastro também.',
+  'S-2206': 'Aprovar este evento não atualiza o cadastro do funcionário. Altere o cargo e o salário no cadastro também.',
+  'S-2230': 'Aprovar este evento não registra o afastamento no cadastro do funcionário.',
+  'S-2298': 'Aprovar este evento não reativa o funcionário: ele continua como desligado no cadastro.',
+  'S-2299': 'Aprovar este evento registra o desligamento no cadastro do funcionário.',
 };
 
 // Lista agrupada e ordenada para renderizar o passo 1 (selecionar evento).

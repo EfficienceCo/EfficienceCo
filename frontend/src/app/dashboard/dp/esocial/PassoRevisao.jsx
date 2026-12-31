@@ -1,7 +1,9 @@
 import Spinner from '../../../../components/ui/Spinner';
-import { CATALOGO_ESOCIAL } from '../../../../lib/esocial-catalogo';
+import { CATALOGO_ESOCIAL, EFEITO_NO_CADASTRO } from '../../../../lib/esocial-catalogo';
 import { formatarDataHora } from '../../../../lib/formatadores';
+import ResultadoTransmissao from './ResultadoTransmissao';
 import StatusBadge from './StatusBadge';
+import Transmissao from './Transmissao';
 
 export default function PassoRevisao({
   evento,
@@ -16,6 +18,10 @@ export default function PassoRevisao({
   isBaixando,
   erroDownload,
   onNovoEvento,
+  podeGerir,
+  isTransmitindo,
+  setIsTransmitindo,
+  onTransmitido,
 }) {
   const aprovado = jaAprovado || posAprovacao;
 
@@ -39,6 +45,14 @@ export default function PassoRevisao({
         </div>
       </div>
 
+      <ResultadoTransmissao evento={evento} />
+
+      {podeGerir && EFEITO_NO_CADASTRO[evento.tipo_evento] ? (
+        <p className="rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-900 ring-1 ring-sky-200">
+          {EFEITO_NO_CADASTRO[evento.tipo_evento]}
+        </p>
+      ) : null}
+
       {/* AVISO DE RESPONSABILIDADE — destaque obrigatório em todos os caminhos */}
       <div className="flex gap-4 rounded-lg border-2 border-amber-400 bg-amber-50 p-5">
         <svg
@@ -61,7 +75,7 @@ export default function PassoRevisao({
             Ao aprovar este evento, você declara ter conferido todas as informações do XML abaixo e
             assume a responsabilidade legal pelo seu conteúdo perante o eSocial. A revisão e a
             aprovação humana são obrigatórias — inclusive quando o evento for apenas baixado, sem
-            transmissão automática.
+            transmissão por aqui.
           </p>
         </div>
       </div>
@@ -88,8 +102,18 @@ export default function PassoRevisao({
         <p className="rounded-md bg-rose-50 p-3 text-sm text-rose-700 ring-1 ring-rose-200">{erroDownload}</p>
       ) : null}
 
+      {podeGerir && aprovado ? (
+        <Transmissao
+          key={evento.id}
+          evento={evento}
+          enviando={isTransmitindo}
+          setEnviando={setIsTransmitindo}
+          onAtualizado={onTransmitido}
+        />
+      ) : null}
+
       <div className="flex flex-wrap gap-3">
-        {!aprovado ? (
+        {!aprovado && podeGerir ? (
           <button
             type="button"
             onClick={onAprovar}
@@ -99,7 +123,8 @@ export default function PassoRevisao({
             {isAprovando ? <Spinner cor="claro" /> : null}
             {isAprovando ? 'Aprovando...' : 'Aprovar'}
           </button>
-        ) : (
+        ) : null}
+        {aprovado ? (
           <button
             type="button"
             onClick={onBaixar}
@@ -109,23 +134,17 @@ export default function PassoRevisao({
             {isBaixando ? <Spinner cor="claro" /> : null}
             {isBaixando ? 'Baixando...' : 'Baixar XML'}
           </button>
-        )}
+        ) : null}
 
         <button
           type="button"
           onClick={onNovoEvento}
-          className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-50"
+          disabled={isTransmitindo}
+          className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          Novo evento
+          {podeGerir ? 'Novo evento' : 'Voltar ao histórico'}
         </button>
       </div>
-
-      {aprovado ? (
-        <p className="text-xs text-zinc-500">
-          Transmissão automática ao eSocial disponível após a configuração de certificado digital do
-          cliente (ES-8). Por enquanto, baixe o XML e transmita pelo canal do escritório.
-        </p>
-      ) : null}
     </section>
   );
 }
