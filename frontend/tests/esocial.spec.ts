@@ -202,6 +202,9 @@ test.describe('eSocial — wizard /dashboard/dp/esocial (issue #379)', () => {
     await duracao.getByLabel('Tipo de contrato').selectOption('2');
     await duracao.getByLabel('Data de término').fill('02/02/2027');
     await duracao.getByLabel('Cláusula assecuratória').selectOption('S');
+    // o objeto só existe no contrato vinculado a um fato
+    await expect(duracao.getByLabel(/Objeto determinante/)).toHaveCount(0);
+    await duracao.getByLabel('Tipo de contrato').selectOption('3');
     await duracao.getByLabel(/Objeto determinante/).fill('Substituição de empregada afastada');
 
     // volta pra prazo indeterminado

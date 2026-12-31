@@ -32,6 +32,50 @@ function admissaoAprovada(funcionarioId = MARIA.id) {
   };
 }
 
+// Admissão com o cadastro e o contrato inteiros, como a tela envia.
+function admissaoCompleta() {
+  const admissao = admissaoAprovada();
+  return {
+    ...admissao,
+    dados_formulario: {
+      funcionario: {
+        cpf: MARIA.cpf, nome: MARIA.nome, sexo: 'F', racaCor: '3', grauInstr: '07', dataNascimento: '15/03/1992',
+        paisNascimento: '105', paisNacionalidade: '105',
+        endereco: { logradouro: 'Rua A', numero: '10', cep: '29000000', codMunicipio: '3205309', uf: 'ES' },
+        dependentes: [
+          { tipo: '03', nome: 'JOSE DE TESTE', dataNascimento: '10/10/2015', cpf: '11144477735', depIRRF: 'S', depSF: 'N', incTrab: 'N' },
+        ],
+      },
+      dadosAdmissao: {
+        ...admissao.dados_formulario.dadosAdmissao,
+        dataAdmissao: '02/02/2026', tpRegTrab: '1', tpRegPrev: '1', tpRegJor: '1', natAtividade: '1',
+        cnpjSindCategProf: '12345678000195',
+        cargo: { nome: 'Analista', cbo: '252105' },
+        remuneracao: { valorSalarioFixo: '3500,00', unidadeSalarioFixo: '5' },
+        duracao: { tpContr: '1' },
+        localTrabalho: { tpInsc: '1', nrInsc: '12345678000195' },
+        horContratual: { qtdHrsSem: '44', tpJornada: '4', tmpParc: '0', horarioNoturno: 'N', descricaoJornada: 'Segunda a sexta' },
+      },
+    },
+  };
+}
+
+const alteracaoContratual = (contrato = {}) => {
+  const { dadosAdmissao } = admissaoCompleta().dados_formulario;
+  return {
+    ...admissaoAprovada(),
+    id: 'alt-1',
+    tipo_evento: 'S-2206',
+    criado_em: '2026-05-01T12:00:00Z',
+    aprovado_em: '2026-05-05T12:00:00Z',
+    dados_formulario: {
+      empregador: dadosAdmissao.empregador, cpf: MARIA.cpf, matricula: 'MAT-777', codCateg: '103',
+      tpRegTrab: '1', tpRegPrev: '1', dataAdmissao: '02/02/2026', dataAlteracao: '01/05/2026',
+      contrato: { ...dadosAdmissao, cargo: { nome: 'Aprendiz de analista', cbo: '252105' }, ...contrato },
+    },
+  };
+};
+
 const eventoAprovado = (dados = {}) => ({
   ...admissaoAprovada(),
   id: 'evt-pronto',
@@ -70,7 +114,7 @@ test.describe('eSocial — afastamento e reintegração (#818)', () => {
     const backend = await abrirPagina(page, { funcionarios: [MARIA, JOAO], eventos: [admissaoAprovada()] });
     await abrirFormulario(page, 'S-2230', MARIA.id);
 
-    await expect(page.getByText(/Vínculo preenchido com a admissão \(S-2200\) aprovada em 02\/02\/2026/)).toBeVisible();
+    await expect(page.getByText(/Preenchido com a admissão \(S-2200\) aprovada em 02\/02\/2026/)).toBeVisible();
     await expect(page.getByLabel(/^Matrícula/)).toHaveValue('MAT-777');
     await expect(page.getByLabel(/número de inscrição/)).toHaveValue('12345678000195');
     await expect(page.getByText(/não registra o afastamento no cadastro/)).toBeVisible();
@@ -203,6 +247,169 @@ test.describe('eSocial — afastamento e reintegração (#818)', () => {
     await page.getByRole('button', { name: /^S-2230/ }).click();
     await expect(page.getByText(/Nenhum funcionário cadastrado para este cliente/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Avançar para o formulário' })).toBeDisabled();
+  });
+});
+
+test.describe('eSocial — alterações cadastral e contratual (#818)', () => {
+  const grupo = (page: Page, nome: string) => page.getByRole('group', { name: nome });
+
+  test('S-2205: abre com o cadastro inteiro, envia tudo com o que mudou, aprova e baixa', async ({ page }) => {
+    const backend = await abrirPagina(page, { funcionarios: [MARIA], eventos: [admissaoCompleta()] });
+    await abrirFormulario(page, 'S-2205', MARIA.id);
+
+    await expect(page.getByText(/substitui todo o cadastro do trabalhador/)).toBeVisible();
+    await expect(page.getByText(/não atualiza o cadastro do funcionário/)).toBeVisible();
+    await expect(page.getByLabel('Nome completo')).toHaveValue('MARIA DE TESTE');
+    await expect(page.getByLabel(/^Matrícula/)).toHaveCount(0);
+
+    await page.getByLabel(/^Data da alteração/).fill('10/03/2026');
+    await page.getByLabel('Nome completo').fill('MARIA CASADA DE TESTE');
+    await page.getByLabel('Estado civil').selectOption('2');
+    await page.getByRole('checkbox', { name: 'Incluir contato' }).check();
+    await page.getByLabel('Telefone').fill('(27) 3333-4444');
+    await revisarAprovarEBaixar(page, 'S-2205');
+    await expect(page.getByText(/não atualiza o cadastro do funcionário/)).toBeVisible();
+
+    expect(backend.eventos.at(-1).dados_formulario).toEqual({
+      empregador: { tpInsc: '1', nrInsc: '12345678000195' },
+      cpf: '52998224725',
+      tpRegTrab: '1',
+      tpRegPrev: '1',
+      dataAlteracao: '10/03/2026',
+      funcionario: {
+        nome: 'MARIA CASADA DE TESTE', sexo: 'F', racaCor: '3', grauInstr: '07', estadoCivil: '2', paisNacionalidade: '105',
+        endereco: { logradouro: 'Rua A', numero: '10', cep: '29000000', codMunicipio: '3205309', uf: 'ES' },
+        dependentes: [
+          { tipo: '03', nome: 'JOSE DE TESTE', dataNascimento: '10/10/2015', cpf: '11144477735', depIRRF: 'S', depSF: 'N', incTrab: 'N' },
+        ],
+        contato: { telefone: '(27) 3333-4444' },
+      },
+    });
+  });
+
+  test('S-2205: estrangeiro, deficiência e dependente pedem os campos certos', async ({ page }) => {
+    await abrirPagina(page, { funcionarios: [MARIA], eventos: [admissaoCompleta()] });
+    await abrirFormulario(page, 'S-2205', MARIA.id);
+    await expect(page.getByLabel('Nome completo')).toHaveValue('MARIA DE TESTE');
+    await page.getByLabel(/^Data da alteração/).fill('10/03/2026');
+
+    await page.getByLabel('País de nacionalidade').selectOption('607');
+    const condicao = page.getByLabel(/^Condição de ingresso/);
+    await expect(condicao).toBeVisible();
+
+    // A cota só existe para alterações anteriores a 26/10/2026.
+    await page.getByRole('checkbox', { name: 'Incluir deficiência' }).check();
+    const cota = page.getByLabel(/^Conta para a cota/);
+    await expect(cota).toBeVisible();
+    await page.getByLabel(/^Data da alteração/).fill('26/10/2026');
+    await expect(cota).toHaveCount(0);
+
+    await page.getByLabel(/^Regime previdenciário/).selectOption('2');
+    const dependente = page.getByText('Dependente 1').locator('../..');
+    await dependente.getByLabel('CPF').fill('');
+    await page.getByRole('button', { name: 'Revisar' }).click();
+    await expect(condicao).toHaveAccessibleDescription('Campo obrigatório.');
+    await expect(dependente.getByLabel(/^Sexo/)).toHaveAccessibleDescription('Campo obrigatório.');
+    await expect(dependente.getByLabel('CPF')).toHaveAccessibleDescription('Obrigatório para dependente de IRRF.');
+    await expect(page.getByText('Revisão do evento')).toHaveCount(0);
+  });
+
+  test('S-2206: abre com o contrato inteiro, pede a jornada nova pela data, aprova e baixa', async ({ page }) => {
+    const backend = await abrirPagina(page, { funcionarios: [MARIA], eventos: [admissaoCompleta()] });
+    await abrirFormulario(page, 'S-2206', MARIA.id);
+
+    await expect(page.getByText(/substitui todo o contrato/)).toBeVisible();
+    await expect(page.getByLabel('Nome do cargo')).toHaveValue('Analista');
+    await expect(page.getByLabel(/^Data de admissão/)).toHaveValue('02/02/2026');
+
+    await page.getByLabel(/^Data da alteração/).fill('20/12/2026');
+    await page.getByLabel('Nome do cargo').fill('Analista sênior');
+    await page.getByLabel(/^Salário fixo/).fill('5000,00');
+    await page.getByRole('button', { name: 'Revisar' }).click();
+
+    // O código da admissão (4) deixou de valer em 16/12/2026.
+    const jornada = grupo(page, 'Horário contratual').getByLabel('Tipo de jornada');
+    await expect(jornada).toHaveAccessibleDescription(/código 4 não é aceito desde 16\/12\/2026/);
+    await expect(jornada.locator('option[value="3"]')).toHaveCount(0);
+    await jornada.selectOption('13');
+    await revisarAprovarEBaixar(page, 'S-2206');
+    await expect(page.getByText(/não atualiza o cadastro do funcionário/)).toBeVisible();
+
+    expect(backend.eventos.at(-1).dados_formulario).toEqual({
+      empregador: { tpInsc: '1', nrInsc: '12345678000195' },
+      cpf: '52998224725',
+      matricula: 'MAT-777',
+      codCateg: '101',
+      tpRegTrab: '1',
+      tpRegPrev: '1',
+      dataAdmissao: '02/02/2026',
+      dataAlteracao: '20/12/2026',
+      contrato: {
+        cargo: { nome: 'Analista sênior', cbo: '252105' },
+        tpRegJor: '1',
+        natAtividade: '1',
+        cnpjSindCategProf: '12345678000195',
+        remuneracao: { valorSalarioFixo: '5000,00', unidadeSalarioFixo: '5' },
+        duracao: { tpContr: '1' },
+        localTrabalho: { tpInsc: '1', nrInsc: '12345678000195' },
+        horContratual: { qtdHrsSem: '44', tpJornada: '13', tmpParc: '0', horarioNoturno: 'N', descricaoJornada: 'Segunda a sexta' },
+      },
+    });
+  });
+
+  test('S-2206: a categoria muda os grupos da tela', async ({ page }) => {
+    await abrirPagina(page, { funcionarios: [MARIA], eventos: [admissaoCompleta()] });
+    await abrirFormulario(page, 'S-2206', MARIA.id);
+    const categoria = page.getByLabel(/^Categoria do trabalhador/);
+    await expect(categoria).toHaveValue('101');
+    await expect(grupo(page, 'Aprendiz')).toHaveCount(0);
+
+    await categoria.selectOption('103');
+    await expect(grupo(page, 'Aprendiz')).toBeVisible();
+    await categoria.selectOption('104');
+    await expect(grupo(page, 'Endereço do local de trabalho')).toBeVisible();
+    await expect(grupo(page, 'Local de trabalho').getByLabel(/^Número de inscrição/)).toHaveCount(0);
+    await categoria.selectOption('106');
+    await expect(grupo(page, 'Trabalho temporário')).toBeVisible();
+
+    await categoria.selectOption('301');
+    await expect(grupo(page, 'Remuneração')).toHaveCount(0);
+    await expect(grupo(page, 'Duração do contrato')).toHaveCount(0);
+    await page.getByLabel(/^Regime previdenciário/).selectOption('2');
+    await expect(grupo(page, 'Regime estatutário')).toBeVisible();
+  });
+
+  test('a última alteração aprovada preenche os eventos seguintes', async ({ page }) => {
+    await abrirPagina(page, { funcionarios: [MARIA], eventos: [admissaoCompleta(), alteracaoContratual()] });
+    await abrirFormulario(page, 'S-2206', MARIA.id);
+    await expect(
+      page.getByText(/admissão \(S-2200\) aprovada em 02\/02\/2026 e a alteração de contrato \(S-2206\) aprovada em 05\/05\/2026/),
+    ).toBeVisible();
+    await expect(page.getByLabel('Nome do cargo')).toHaveValue('Aprendiz de analista');
+
+    // A categoria do afastamento também vem da alteração.
+    await page.getByRole('button', { name: 'Voltar' }).click();
+    await abrirFormulario(page, 'S-2230', MARIA.id);
+    await expect(page.getByLabel(/^Categoria do trabalhador/)).toHaveValue('103');
+  });
+
+  test('S-2206: 422 do gerador marca o campo do contrato', async ({ page }) => {
+    await abrirPagina(page, {
+      funcionarios: [MARIA],
+      eventos: [admissaoCompleta()],
+      erroAoCriar: {
+        status: 422,
+        body: {
+          erro: 'Campos obrigatórios ausentes em dadosContrato.contrato: dtBase',
+          camposFaltando: ['dtBase'],
+        },
+      },
+    });
+    await abrirFormulario(page, 'S-2206', MARIA.id);
+    await expect(page.getByLabel('Nome do cargo')).toHaveValue('Analista');
+    await page.getByLabel(/^Data da alteração/).fill('10/03/2026');
+    await page.getByRole('button', { name: 'Revisar' }).click();
+    await expect(page.getByLabel('Mês da data-base')).toHaveAccessibleDescription('O gerador do XML exige este campo.');
   });
 });
 

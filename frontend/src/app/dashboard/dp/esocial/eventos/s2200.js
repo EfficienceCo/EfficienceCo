@@ -3,11 +3,33 @@
 import {
   CATEGORIAS_ESTATUTARIAS,
   CATEGORIAS_S2200,
-  MES_DATA_BASE,
-  parseValorMonetario,
+  dataParaIso,
+  soDigitos,
   validarCpf,
-  validarDataCivil,
 } from '../../../../../lib/esocial-tabelas.js';
+import {
+  ENDERECO_VAZIO,
+  criarRegras,
+  montarAprendiz,
+  montarDependentes,
+  montarDuracao,
+  montarHorario,
+  montarLocal,
+  montarObservacoes,
+  rotuloDoBloco,
+  validarAprendiz,
+  validarCargo,
+  validarCeletista,
+  validarContato,
+  validarDependentes,
+  validarDuracao,
+  validarEndereco,
+  validarFuncao,
+  validarHorario,
+  validarLocal,
+  validarPessoais,
+  validarRemuneracao,
+} from './blocos.js';
 import { limparVazios } from './limpar-vazios.js';
 
 // Skeleton do formulário — o shape aninhado é o que gerarXmlS2200(funcionario,
@@ -25,16 +47,7 @@ export function formInicial() {
       estadoCivil: '',
       paisNascimento: '105',
       paisNacionalidade: '105',
-      endereco: {
-        tipoLogradouro: '',
-        logradouro: '',
-        numero: '',
-        complemento: '',
-        bairro: '',
-        cep: '',
-        codMunicipio: '',
-        uf: '',
-      },
+      endereco: ENDERECO_VAZIO,
       contato: { telefone: '', email: '' },
       dependentes: [],
     },
@@ -70,7 +83,7 @@ export function formInicial() {
       funcao: { nome: '', cbo: '' },
       remuneracao: { valorSalarioFixo: '', unidadeSalarioFixo: '5', descricaoSalarioVariavel: '' },
       duracao: { tpContr: '1', dataTermino: '', clausulaAssecuratoria: '', objetoDeterminante: '' },
-      localTrabalho: { tpInsc: '1', nrInsc: '', descricaoComplementar: '' },
+      localTrabalho: { tpInsc: '1', nrInsc: '', descricaoComplementar: '', endereco: ENDERECO_VAZIO },
       horContratual: {
         qtdHrsSem: '',
         tpJornada: '',
@@ -117,10 +130,8 @@ export function montarPayload(form) {
   const contato = form.incluiContato ? limparVazios(f.contato) : undefined;
   if (contato) funcionario.contato = contato;
 
-  const dependentes = (f.dependentes || [])
-    .map((dep) => limparVazios(dep))
-    .filter(Boolean);
-  if (dependentes.length) funcionario.dependentes = dependentes;
+  const dependentes = montarDependentes(f.dependentes, { tpRegPrev: a.tpRegPrev });
+  if (dependentes) funcionario.dependentes = dependentes;
 
   const dadosAdmissao = {
     empregador: { tpInsc: a.empregador.tpInsc, nrInsc: a.empregador.nrInsc },
@@ -131,8 +142,8 @@ export function montarPayload(form) {
     tpRegPrev: a.tpRegPrev,
     cadIni: a.cadIni,
     cargo: limparVazios(a.cargo),
-    localTrabalho: limparVazios(a.localTrabalho),
-    horContratual: limparVazios(a.horContratual),
+    localTrabalho: montarLocal(a.localTrabalho, { codCateg: a.codCateg }),
+    horContratual: montarHorario(a.horContratual),
   };
 
   // remuneracao/duracao só existem para o regime celetista — o gerador
@@ -140,7 +151,7 @@ export function montarPayload(form) {
   // tpRegTrab=2 (estatutário).
   if (!estatutaria) {
     dadosAdmissao.remuneracao = limparVazios(a.remuneracao);
-    dadosAdmissao.duracao = limparVazios(a.duracao);
+    dadosAdmissao.duracao = montarDuracao(a.duracao, { comClausula: true });
   }
 
   if (form.incluiFuncao) {
@@ -148,11 +159,8 @@ export function montarPayload(form) {
     if (funcao) dadosAdmissao.funcao = funcao;
   }
 
-  const observacoes = (a.observacoesContrato || '')
-    .split('\n')
-    .map((linha) => linha.trim())
-    .filter(Boolean);
-  if (observacoes.length) dadosAdmissao.observacoesContrato = observacoes;
+  const observacoes = montarObservacoes(a.observacoesContrato);
+  if (observacoes) dadosAdmissao.observacoesContrato = observacoes;
 
   if (estatutaria) {
     // tpPlanRP/indTetoRGPS/indAbonoPerm/dataInicioAbono são exclusivos do
@@ -178,7 +186,7 @@ export function montarPayload(form) {
       dadosAdmissao.fgts = { dataOpcao: a.fgts.dataOpcao };
     }
     if (form.incluiAprendiz) {
-      const aprendiz = limparVazios(a.aprendiz);
+      const aprendiz = montarAprendiz(a.aprendiz);
       if (aprendiz) dadosAdmissao.aprendiz = aprendiz;
     }
   }
@@ -202,171 +210,95 @@ export function validarFormulario(form) {
   const erros = {};
   const f = form.funcionario;
   const a = form.dadosAdmissao;
-
-  const exigir = (valor, rotulo) => {
-    if (valor === '' || valor === null || valor === undefined) erros[rotulo] = 'Campo obrigatório.';
+  const erro = (caminho, mensagem) => {
+    erros[rotuloDoBloco(caminho)] ??= mensagem;
   };
+  const { exigir, data } = criarRegras(erro);
+  const dataAdmissao = dataParaIso(a.dataAdmissao);
 
   // Trabalhador
-  if (!f.cpf) erros['CPF'] = 'Campo obrigatório.';
-  else if (!validarCpf(f.cpf)) erros['CPF'] = 'CPF inválido (dígitos verificadores não conferem).';
-  exigir(f.nome, 'Nome');
-  exigir(f.sexo, 'Sexo');
-  exigir(f.racaCor, 'Raça/cor');
-  exigir(f.grauInstr, 'Grau de instrução');
-  if (!f.dataNascimento) erros['Data de nascimento'] = 'Campo obrigatório.';
-  else if (!validarDataCivil(f.dataNascimento)) {
-    erros['Data de nascimento'] = 'Use dd/mm/aaaa e uma data existente.';
-  }
-
+  if (!f.cpf) erro('cpf', 'Campo obrigatório.');
+  else if (!validarCpf(f.cpf)) erro('cpf', 'CPF inválido (dígitos verificadores não conferem).');
+  validarPessoais(f, erro, { data: dataAdmissao });
+  data('dataNascimento', f.dataNascimento);
   // Nesta versão o wizard só cobre trabalhador nascido no Brasil — o gerador
   // do S-2200 não emite o grupo de imigrante, e não há campos para isso.
   if ((f.paisNascimento || '105') !== '105') {
-    erros['País de nascimento'] =
-      'Admissão de trabalhador nascido no exterior ainda não é suportada nesta versão.';
+    erro(
+      'paisNascimento',
+      'Admissão de trabalhador nascido no exterior ainda não é suportada nesta versão.',
+    );
   }
-
-  // Endereço
-  exigir(f.endereco.logradouro, 'Endereço — logradouro');
-  exigir(f.endereco.numero, 'Endereço — número');
-  if (!/^\d{8}$/.test(String(f.endereco.cep || ''))) {
-    erros['Endereço — CEP'] = 'Informe 8 dígitos.';
-  }
-  if (!/^\d{7}$/.test(String(f.endereco.codMunicipio || ''))) {
-    erros['Endereço — código do município'] = 'Informe o código IBGE de 7 dígitos.';
-  }
-  exigir(f.endereco.uf, 'Endereço — UF');
-
-  // Contato (opcional, mas valida e-mail se preenchido)
-  if (form.incluiContato && f.contato.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.contato.email)) {
-    erros['Contato — e-mail'] = 'E-mail inválido.';
-  }
-
-  // Dependentes
-  (f.dependentes || []).forEach((dep, indice) => {
-    const prefixo = `Dependente ${indice + 1}`;
-    exigir(dep.tipo, `${prefixo} — tipo`);
-    exigir(dep.nome, `${prefixo} — nome`);
-    if (!dep.dataNascimento || !validarDataCivil(dep.dataNascimento)) {
-      erros[`${prefixo} — data de nascimento`] = 'Use dd/mm/aaaa e uma data existente.';
-    }
-    if (dep.cpf && !validarCpf(dep.cpf)) erros[`${prefixo} — CPF`] = 'CPF inválido.';
-    exigir(dep.depIRRF, `${prefixo} — dependente de IRRF`);
-    exigir(dep.depSF, `${prefixo} — dependente de salário-família`);
-    exigir(dep.incTrab, `${prefixo} — inclusão em contracheque`);
+  validarEndereco(f.endereco, erro);
+  if (form.incluiContato) validarContato(f.contato, erro);
+  validarDependentes(f.dependentes, erro, {
+    tpRegPrev: a.tpRegPrev,
+    sexoObrigatorio: a.cadIni === 'N',
   });
 
   // Vínculo
-  exigir(a.empregador.tpInsc, 'Empregador — tipo de inscrição');
-  exigir(a.empregador.nrInsc, 'Empregador — número de inscrição');
-  exigir(a.matricula, 'Matrícula');
-  if (!a.codCateg) {
-    erros['Categoria do trabalhador'] = 'Campo obrigatório.';
-  } else if (!CATEGORIAS_S2200.some((c) => c.value === a.codCateg)) {
-    erros['Categoria do trabalhador'] = 'Categoria não aceita pelo S-2200.';
+  exigir('empregador.tpInsc', a.empregador.tpInsc);
+  exigir('empregador.nrInsc', a.empregador.nrInsc);
+  exigir('matricula', a.matricula);
+  exigir('codCateg', a.codCateg);
+  if (!CATEGORIAS_S2200.some((c) => c.value === a.codCateg)) {
+    erro('codCateg', 'Categoria não aceita pelo S-2200.');
   }
-  if (!a.dataAdmissao || !validarDataCivil(a.dataAdmissao)) {
-    erros['Data de admissão'] = 'Use dd/mm/aaaa e uma data existente.';
-  }
-  exigir(a.tpRegPrev, 'Regime previdenciário');
-  exigir(a.cadIni, 'Cadastramento inicial (cadIni)');
+  data('dataAdmissao', a.dataAdmissao);
+  exigir('tpRegPrev', a.tpRegPrev);
+  exigir('cadIni', a.cadIni);
 
   // tpRegTrab é derivado da categoria (campo read-only na UI); este guard só
   // cobre um estado inconsistente vindo de fora do fluxo normal.
   const estatutaria = CATEGORIAS_ESTATUTARIAS.has(a.codCateg);
-  if (a.codCateg && ((estatutaria && a.tpRegTrab !== '2') || (!estatutaria && a.tpRegTrab === '2'))) {
-    erros['Regime trabalhista'] = 'Regime trabalhista inconsistente com a categoria selecionada.';
+  if (a.codCateg && estatutaria !== (a.tpRegTrab === '2')) {
+    erro('tpRegTrab', 'Regime trabalhista inconsistente com a categoria selecionada.');
   }
 
-  // infoContrato (sempre obrigatório)
-  exigir(a.cargo.nome, 'Cargo — nome');
-  exigir(a.cargo.cbo, 'Cargo — CBO');
-  // remuneracao/duracao só se aplicam ao regime celetista — o backend
-  // (montarInfoContrato) rejeita esses grupos para tpRegTrab=2 (estatutário).
+  // infoContrato. Remuneração e duração só existem no regime celetista: o
+  // gerador (montarInfoContrato) rejeita esses grupos para tpRegTrab=2.
+  validarCargo(a.cargo, erro);
   if (!estatutaria) {
-    const salarioFixo = parseValorMonetario(a.remuneracao.valorSalarioFixo);
-    if (!a.remuneracao.valorSalarioFixo || !Number.isFinite(salarioFixo) || salarioFixo <= 0) {
-      erros['Remuneração — salário fixo'] = 'Informe um valor válido maior que zero (ex.: 2500,00).';
-    }
-    exigir(a.remuneracao.unidadeSalarioFixo, 'Remuneração — unidade');
-    exigir(a.duracao.tpContr, 'Duração — tipo de contrato');
-    if (a.duracao.tpContr === '2' && (!a.duracao.dataTermino || !validarDataCivil(a.duracao.dataTermino))) {
-      erros['Duração — data de término'] =
-        'Obrigatória para contrato por prazo determinado com data (dd/mm/aaaa).';
-    }
-    if (a.duracao.tpContr === '3') {
-      exigir(a.duracao.objetoDeterminante, 'Duração — objeto determinante');
-    }
+    validarRemuneracao(a.remuneracao, erro);
+    validarDuracao(a.duracao, erro, { comClausula: true });
   }
-  exigir(a.localTrabalho.tpInsc, 'Local de trabalho — tipo de inscrição');
-  exigir(a.localTrabalho.nrInsc, 'Local de trabalho — número de inscrição');
-  exigir(a.horContratual.tpJornada, 'Horário — tipo de jornada');
-  exigir(a.horContratual.tmpParc, 'Horário — tempo parcial');
-  exigir(a.horContratual.descricaoJornada, 'Horário — descrição da jornada');
-  // Espelha montarHorContratual em esocial-xml.util.js: qtdHrsSem e
-  // horarioNoturno são obrigatórios para qualquer categoria, exceto 111
-  // (contrato intermitente).
-  if (a.codCateg !== '111') {
-    exigir(a.horContratual.qtdHrsSem, 'Horário — quantidade de horas semanais');
-    exigir(a.horContratual.horarioNoturno, 'Horário — trabalho noturno');
-  }
-  // Espelha a checagem de montarHorContratual em esocial-xml.util.js: o
-  // tempo parcial de 25h (tmpParc=1) só existe para empregado doméstico
-  // (codCateg=104); as demais categorias usam 30h ou 26h (tmpParc=2/3).
-  if (a.horContratual.tmpParc === '1' && a.codCateg !== '104') {
-    erros['Horário — tempo parcial'] =
-      'Tempo parcial de 25h semanais (opção 1) só é válido para a categoria 104 — Empregado doméstico.';
-  } else if (['2', '3'].includes(a.horContratual.tmpParc) && a.codCateg === '104') {
-    erros['Horário — tempo parcial'] =
-      'A categoria 104 — Empregado doméstico só admite tempo parcial de 25h semanais (opção 1), não 30h/26h.';
-  }
+  validarLocal(a.localTrabalho, erro, { codCateg: a.codCateg });
+  validarHorario(a.horContratual, erro, { codCateg: a.codCateg, data: dataAdmissao });
 
   // Regime-específico
   if (estatutaria) {
-    exigir(a.estatutario.tpProv, 'Estatutário — tipo de provimento');
-    if (!a.estatutario.dataExercicio || !validarDataCivil(a.estatutario.dataExercicio)) {
-      erros['Estatutário — data de exercício'] = 'Use dd/mm/aaaa e uma data existente.';
-    }
-    // indTetoRGPS (e os demais campos de RPPS) só existem para tpRegPrev=2
-    // (RPPS) — o gerador (montarInfoEstatutario) rejeita esses campos fora
-    // desse regime, então aqui a obrigatoriedade é o espelho exato.
-    if (a.tpRegPrev === '2') exigir(a.estatutario.indTetoRGPS, 'Estatutário — indicador de teto do RGPS');
+    exigir('estatutario.tpProv', a.estatutario.tpProv);
+    data('estatutario.dataExercicio', a.estatutario.dataExercicio);
+    // Os campos de RPPS só existem para tpRegPrev=2: o gerador
+    // (montarInfoEstatutario) os rejeita fora desse regime.
+    if (a.tpRegPrev === '2') exigir('estatutario.indTetoRGPS', a.estatutario.indTetoRGPS);
   } else {
-    exigir(a.tpAdmissao, 'Celetista — tipo de admissão');
-    exigir(a.indAdmissao, 'Celetista — indicativo de admissão');
-    if (a.indAdmissao === '3' && !/^\d{20}$/.test(String(a.nrProcTrab || '').replace(/\D/g, ''))) {
-      erros['Celetista — processo trabalhista'] = 'Informe os 20 dígitos do processo judicial.';
+    exigir('tpAdmissao', a.tpAdmissao);
+    exigir('indAdmissao', a.indAdmissao);
+    if (a.indAdmissao === '3' && soDigitos(a.nrProcTrab).length !== 20) {
+      erro('nrProcTrab', 'Informe os 20 dígitos do processo judicial.');
     }
-    if (!/^\d{14}$/.test(String(a.cnpjSindCategProf || '').replace(/\D/g, ''))) {
-      erros['Celetista — CNPJ do sindicato da categoria'] = 'Informe o CNPJ do sindicato com 14 dígitos.';
-    }
-    exigir(a.tpRegJor, 'Celetista — regime de jornada');
-    exigir(a.natAtividade, 'Celetista — natureza da atividade');
-    if (a.dtBase && !MES_DATA_BASE.some((mes) => mes.value === String(a.dtBase))) {
-      erros['Celetista — mês da data-base'] = 'Escolha o mês.';
-    }
+    validarCeletista(a, erro, { codCateg: a.codCateg });
   }
 
-  if (form.incluiFuncao) {
-    exigir(a.funcao.nome, 'Função — nome');
-    exigir(a.funcao.cbo, 'Função — CBO');
-  }
-  if (form.incluiAprendiz && !estatutaria) exigir(a.aprendiz.indAprend, 'Aprendiz — indicador');
-  if (form.incluiFgts && !estatutaria && a.fgts.dataOpcao && !validarDataCivil(a.fgts.dataOpcao)) {
-    erros['FGTS — data de opção'] = 'Use dd/mm/aaaa e uma data existente.';
+  if (form.incluiFuncao) validarFuncao(a.funcao, erro);
+  if (form.incluiAprendiz && !estatutaria) validarAprendiz(a.aprendiz, erro);
+  if (form.incluiFgts && !estatutaria) {
+    data('fgts.dataOpcao', a.fgts.dataOpcao, { obrigatoria: false });
   }
   if (form.incluiAfastamento) {
-    if (!a.afastamento.dataInicio || !validarDataCivil(a.afastamento.dataInicio)) {
-      erros['Afastamento — data de início'] = 'Use dd/mm/aaaa e uma data existente.';
-    }
-    exigir(a.afastamento.codMotivo, 'Afastamento — motivo');
+    data('afastamento.dataInicio', a.afastamento.dataInicio);
+    exigir('afastamento.codMotivo', a.afastamento.codMotivo);
   }
   if (form.incluiDesligamento) {
-    if (!a.desligamento.data || !validarDataCivil(a.desligamento.data)) {
-      erros['Desligamento — data'] = 'Use dd/mm/aaaa e uma data existente.';
-    }
-    exigir(a.desligamento.motivo, 'Desligamento — motivo');
+    data('desligamento.data', a.desligamento.data);
+    exigir('desligamento.motivo', a.desligamento.motivo);
   }
 
   return erros;
+}
+
+// Nome do campo no 422 do gerador → rótulo da tela.
+export function rotuloDoCaminho(caminho) {
+  return rotuloDoBloco(caminho.replace(/^(funcionario|dadosAdmissao)\./, ''));
 }

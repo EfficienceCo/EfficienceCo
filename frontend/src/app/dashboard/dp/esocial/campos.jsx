@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { gravarCaminho, lerCaminho } from './eventos/caminhos';
 
 // Campos usados pelos formulários de todos os eventos do eSocial.
 
@@ -8,18 +9,23 @@ const BORDA_NORMAL = 'border-zinc-300 focus:border-zinc-500 focus:ring-zinc-200'
 const BORDA_ERRO = 'border-rose-400 focus:border-rose-500 focus:ring-rose-100';
 
 /**
- * Propriedades de um campo a partir do nome dele no formulário: rótulo, valor e erro.
- * `erros` e `faltando` (o que o 422 apontou) usam o rótulo como chave.
+ * Propriedades de um campo a partir do caminho dele no formulário: rótulo, valor e erro.
+ * `raiz` é o grupo onde o caminho começa. `erros` e `faltando` (o que o 422 apontou) usam
+ * como chave o rótulo completo, dado por `rotulo(caminho)`; na tela pode aparecer um mais curto.
  */
-export function ligarCampos({ rotulos, form, setForm, erros, mostrarErros, faltando }) {
-  return (nome) => ({
-    label: rotulos[nome],
-    value: form[nome],
-    onChange: (valor) => setForm((anterior) => ({ ...anterior, [nome]: valor })),
-    erro: erros[rotulos[nome]],
-    mostrarErro: mostrarErros,
-    exigido: faltando.includes(rotulos[nome]),
-  });
+export function ligarCampos({ rotulo, raiz, form, setForm, erros, mostrarErros, faltando }) {
+  return (caminho, label) => {
+    const completo = raiz ? `${raiz}.${caminho}` : caminho;
+    const chave = rotulo(caminho);
+    return {
+      label: label ?? chave,
+      value: lerCaminho(form, completo),
+      onChange: (valor) => setForm((anterior) => gravarCaminho(anterior, completo, valor)),
+      erro: erros[chave],
+      mostrarErro: mostrarErros,
+      exigido: faltando.includes(chave),
+    };
+  };
 }
 
 // O erro aparece depois da tentativa de revisar ou ao sair de um campo preenchido, para

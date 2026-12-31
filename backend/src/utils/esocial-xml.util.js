@@ -90,10 +90,18 @@ export const CATEGORIAS_ESTATUTARIAS = new Set([301, 302, 303, 306, 307, 309, 31
 const TP_INSC_EMPREGADOR = new Set([1, 2]);
 const TP_INSC_LOCAL_GERAL = new Set([1, 3, 4]);
 const TP_INSC_ESTAB_VINC = new Set([1, 2]);
-// Domínio aceito para horContratual.tpJornada. Precisa casar exatamente com
-// TP_JORNADA de frontend/src/lib/esocial-tabelas.js — testado em
-// backend/tests/esocial-tabelas-sync.test.js.
-export const TP_JORNADA = new Set([2, 3, 4, 5, 6, 7, 9]);
+// horContratual.tpJornada: código → [desde, até], pela data de admissão (S-2200) ou de
+// alteração (S-2206), leiaute S-1.3 NT 08/2026. Precisa casar exatamente com TP_JORNADA de
+// frontend/src/lib/esocial-tabelas.js — testado em backend/tests/esocial-tabelas-sync.test.js.
+const JORNADA_ANTIGA = [null, "2026-12-15"];
+const JORNADA_NOVA = ["2026-12-01", null];
+export const TP_JORNADA = new Map([
+  [2, []], [3, JORNADA_ANTIGA], [4, JORNADA_ANTIGA], [5, JORNADA_ANTIGA], [6, JORNADA_ANTIGA], [7, []], [9, []],
+  [13, JORNADA_NOVA], [14, JORNADA_NOVA], [15, JORNADA_NOVA], [16, JORNADA_NOVA],
+  [17, JORNADA_NOVA], [18, JORNADA_NOVA], [19, JORNADA_NOVA],
+]);
+const LIMITE_HORAS_PARCIAL = { 1: 25, 2: 30, 3: 26 }; // tmpParc → horas semanais
+const REGRAS_DE_HORAS_DESDE = "2026-11-23";
 const TMP_PARC = new Set([0, 1, 2, 3]);
 
 // ---------------------------------------------------------------------------
@@ -462,7 +470,11 @@ export function gerarXmlS2200(funcionario, dadosAdmissao) {
       infoRegimeTrab: ehEstatutario
         ? { infoEstatutario: montarInfoEstatutario(dadosAdmissao, tpRegPrev) }
         : { infoCeletista: montarInfoCeletista(dadosAdmissao, codCateg) },
-      infoContrato: montarInfoContrato(dadosAdmissao, { codCateg, tpRegTrab }),
+      infoContrato: montarInfoContrato(dadosAdmissao, {
+        codCateg,
+        tpRegTrab,
+        data: formatarData(dadosAdmissao.dataAdmissao),
+      }),
       afastamento: montarAfastamento(dadosAdmissao.afastamento),
       desligamento: montarDesligamento(dadosAdmissao.desligamento),
     },
@@ -717,7 +729,8 @@ function montarInfoEstatutario(dados, tpRegPrev) {
   };
 }
 
-function montarInfoContrato(dados, { codCateg, tpRegTrab }) {
+// `data`: a que define as regras de jornada vigentes (admissão ou alteração).
+function montarInfoContrato(dados, { codCateg, tpRegTrab, data }) {
   const ehCeletista = tpRegTrab === 1;
   const comDesligamento = Boolean(dados.desligamento);
   const tpRegJor = ehCeletista ? Number(dados.tpRegJor) : undefined;
@@ -748,7 +761,7 @@ function montarInfoContrato(dados, { codCateg, tpRegTrab }) {
     remuneracao: montarRemuneracao(dados.remuneracao),
     duracao: montarDuracao(dados.duracao),
     localTrabalho: montarLocalTrabalho(dados.localTrabalho, codCateg),
-    horContratual: montarHorContratual(dados.horContratual, codCateg),
+    horContratual: montarHorContratual(dados.horContratual, codCateg, data),
     observacoes: Array.isArray(dados.observacoesContrato)
       ? dados.observacoesContrato.map((texto) => ({ observacao: texto }))
       : undefined,
@@ -826,7 +839,7 @@ function montarEnderecoLocal(endereco) {
   };
 }
 
-function montarHorContratual(h, codCateg) {
+function montarHorContratual(h, codCateg, data) {
   if (!h) return undefined;
   exigir(h, ["tpJornada", "tmpParc", "descricaoJornada"], "dadosAdmissao.horContratual");
   if (codCateg !== 111) exigir(h, ["qtdHrsSem", "horarioNoturno"], "dadosAdmissao.horContratual");
@@ -838,13 +851,30 @@ function montarHorContratual(h, codCateg) {
   if ([2, 3].includes(tmpParc) && codCateg === 104) {
     throw new ErroXmlESocial("dadosAdmissao.horContratual.tmpParc=2 ou 3 nao e valido para codCateg=104");
   }
+  const qtdHrsSem = validarQtdHrsSem(h.qtdHrsSem);
+  validarJornadaNaData({ tpJornada, tmpParc, qtdHrsSem }, data);
   return {
-    qtdHrsSem: validarQtdHrsSem(h.qtdHrsSem),
+    qtdHrsSem,
     tpJornada,
     tmpParc,
     horNoturno: h.horarioNoturno == null ? undefined : sn(h.horarioNoturno),
     dscJorn: h.descricaoJornada,
   };
+}
+
+function validarJornadaNaData({ tpJornada, tmpParc, qtdHrsSem }, data) {
+  const ctx = "dadosAdmissao.horContratual";
+  const [desde, ate] = TP_JORNADA.get(tpJornada);
+  if ((desde && data < desde) || (ate && data > ate)) {
+    throw new ErroXmlESocial(`${ctx}.tpJornada ${tpJornada} não é aceito em ${data}`);
+  }
+  if (data < REGRAS_DE_HORAS_DESDE) return;
+  if (tpJornada === 2 && tmpParc !== 0) {
+    throw new ErroXmlESocial(`${ctx}.tmpParc deve ser 0 para a jornada 12x36 (tpJornada=2)`);
+  }
+  if (Number(qtdHrsSem) > LIMITE_HORAS_PARCIAL[tmpParc]) {
+    throw new ErroXmlESocial(`${ctx}.qtdHrsSem passa de ${LIMITE_HORAS_PARCIAL[tmpParc]} horas (tmpParc=${tmpParc})`);
+  }
 }
 
 function validarQtdHrsSem(valor) {
@@ -1810,7 +1840,7 @@ export function gerarXmlS2206(dados) {
     // A alteração não tem cláusula assecuratória (só o S-2200 tem): não pede nem emite.
     const duracao = contrato.duracao && { ...contrato.duracao, clausulaAssecuratoria: false };
     if (Number(duracao?.tpContr) === 1) delete duracao.clausulaAssecuratoria;
-    infoContrato = montarInfoContrato({ ...contrato, duracao }, { codCateg, tpRegTrab });
+    infoContrato = montarInfoContrato({ ...contrato, duracao }, { codCateg, tpRegTrab, data: dtAlteracao });
     delete infoContrato.duracao?.clauAssec;
   } catch (err) {
     if (err instanceof ErroXmlESocial) err.message = err.message.replaceAll("dadosAdmissao", `${ctx}.contrato`);

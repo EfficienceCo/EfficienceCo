@@ -2,8 +2,8 @@
 // Fonte da verdade: backend/src/utils/esocial-catalogo.util.js (#ES-4).
 // Aqui adicionamos só o que a tela do wizard (#ES-10) precisa: rótulo do grupo
 // e a flag `geradorDisponivel` — liga quando o wizard tem o formulário do
-// evento. O backend já gera S-2205, S-2206, S-2299 e S-1200, ainda sem
-// formulário aqui (#818). Os demais códigos recebem 422 (EVENTO_NAO_SUPORTADO)
+// evento. O backend já gera S-2299 e S-1200, ainda sem formulário
+// aqui (#818). Os demais códigos recebem 422 (EVENTO_NAO_SUPORTADO)
 // até cada gerador ser implementado.
 
 export const GRUPOS_ESOCIAL = {
@@ -17,8 +17,8 @@ export const GRUPOS_ESOCIAL = {
 // Grupo 4 fecham a competência inteira, também sem funcionário isolado.
 export const CATALOGO_ESOCIAL = {
   'S-2200': { grupo: 2, nome: 'Admissão', requerFuncionario: false, geradorDisponivel: true },
-  'S-2205': { grupo: 2, nome: 'Alteração de dados cadastrais', requerFuncionario: true, geradorDisponivel: false },
-  'S-2206': { grupo: 2, nome: 'Alteração de contrato de trabalho', requerFuncionario: true, geradorDisponivel: false },
+  'S-2205': { grupo: 2, nome: 'Alteração de dados cadastrais', requerFuncionario: true, geradorDisponivel: true },
+  'S-2206': { grupo: 2, nome: 'Alteração de contrato de trabalho', requerFuncionario: true, geradorDisponivel: true },
   'S-2230': { grupo: 2, nome: 'Afastamento temporário', requerFuncionario: true, geradorDisponivel: true },
   'S-2298': { grupo: 2, nome: 'Reintegração', requerFuncionario: true, geradorDisponivel: true },
   'S-2299': { grupo: 2, nome: 'Desligamento', requerFuncionario: true, geradorDisponivel: false },

@@ -6,9 +6,12 @@ import {
   ROTULOS_VINCULO,
   VINCULO_INICIAL,
   montarVinculo,
+  preencherVinculo,
   validarData,
   validarVinculo,
 } from './vinculo.js';
+
+export { FONTES_DO_VINCULO as FONTES } from './vinculo.js';
 
 export const ROTULOS = {
   ...ROTULOS_VINCULO,
@@ -21,7 +24,7 @@ export const ROTULOS = {
 };
 
 // Nome do campo no 422 do gerador → campo do formulário.
-export const CAMINHOS = {
+const CAMINHOS = {
   'dadosReintegracao.empregador.tpInsc': 'tpInsc',
   'dadosReintegracao.empregador.nrInsc': 'nrInsc',
   'dadosReintegracao.cpf': 'cpf',
@@ -33,6 +36,8 @@ export const CAMINHOS = {
   'dadosReintegracao.dataRetorno': 'dataRetorno',
   'dadosReintegracao.dataEfeito': 'dataEfeito',
 };
+
+export const rotuloDoCaminho = (caminho) => ROTULOS[CAMINHOS[caminho]];
 
 export function formInicial() {
   return {
@@ -46,8 +51,11 @@ export function formInicial() {
   };
 }
 
-export function valoresDoCadastro(funcionario) {
-  return { dataDesligamento: dataParaCampo(funcionario?.data_desligamento) };
+export function preencher(fontes) {
+  return {
+    ...preencherVinculo(fontes),
+    dataDesligamento: dataParaCampo(fontes.funcionario?.data_desligamento),
+  };
 }
 
 export function montarPayload(form) {

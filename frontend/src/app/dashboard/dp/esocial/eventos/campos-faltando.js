@@ -1,7 +1,9 @@
 // O 422 traz os campos sem dizer de qual grupo são ("dataInicio"); o grupo só vem na
 // mensagem: "Campos obrigatórios ausentes em dadosAfastamento.afastamento: dataInicio".
-export function rotularCamposFaltando({ erro, camposFaltando } = {}, { ROTULOS, CAMINHOS } = {}) {
+// `rotuloDoCaminho` é do evento e traduz "dadosAfastamento.afastamento.dataInicio".
+export function rotularCamposFaltando({ erro, camposFaltando } = {}, { rotuloDoCaminho } = {}) {
   if (!Array.isArray(camposFaltando)) return [];
-  const grupo = /ausentes em ([^:]+):/.exec(erro || '')?.[1];
-  return camposFaltando.map((campo) => ROTULOS?.[CAMINHOS?.[`${grupo}.${campo}`]] || campo);
+  // Alguns grupos trazem uma nota: "dadosAdmissao (celetista)".
+  const grupo = /ausentes em ([^:]+?)(?: \([^)]*\))?:/.exec(erro || '')?.[1];
+  return camposFaltando.map((campo) => rotuloDoCaminho?.(`${grupo}.${campo}`) || campo);
 }
