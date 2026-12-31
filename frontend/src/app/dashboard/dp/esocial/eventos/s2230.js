@@ -41,7 +41,7 @@ export const ROTULOS = {
 };
 
 // Nome do campo no 422 do gerador → campo do formulário.
-export const CAMINHOS = {
+const CAMINHOS = {
   'dadosAfastamento.empregador.tpInsc': 'tpInsc',
   'dadosAfastamento.empregador.nrInsc': 'nrInsc',
   'dadosAfastamento.cpf': 'cpf',
@@ -54,6 +54,8 @@ export const CAMINHOS = {
   'dadosAfastamento.afastamento.mandatoSindical': 'cnpjSindicato',
   'dadosAfastamento.afastamento.mandatoEletivo.remuneradoPeloCargo': 'remuneradoPeloCargo',
 };
+
+export const rotuloDoCaminho = (caminho) => ROTULOS[CAMINHOS[caminho]];
 
 // Só férias e a prorrogação da licença-maternidade podem ser informadas antes de começar.
 const DIAS_NO_FUTURO = { 15: 60, 18: 120 };

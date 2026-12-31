@@ -6,7 +6,7 @@ import * as s2230 from './s2230';
 import * as s2298 from './s2298';
 
 // Um item por evento com formulário. A página só conhece este registro.
-// `ROTULOS` e `CAMINHOS` traduzem os campos do 422 para os nomes da tela.
+// `rotuloDoCaminho` traduz os campos do 422 para os nomes da tela.
 export const EVENTOS_COM_FORMULARIO = {
   'S-2200': { ...s2200, titulo: 'S-2200 (Admissão)', Formulario: FormularioS2200 },
   'S-2230': { ...s2230, titulo: 'S-2230 (Afastamento temporário)', Formulario: FormularioS2230 },

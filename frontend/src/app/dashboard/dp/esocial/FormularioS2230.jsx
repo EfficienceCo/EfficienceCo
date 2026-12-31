@@ -5,7 +5,7 @@ import FieldsetVinculo from './FieldsetVinculo';
 
 export default function FormularioS2230(props) {
   const { form } = props;
-  const campo = ligarCampos({ rotulos: ROTULOS, ...props });
+  const campo = ligarCampos({ ...props, rotulo: (nome) => ROTULOS[nome] });
   const visivel = camposVisiveis(form);
 
   return (

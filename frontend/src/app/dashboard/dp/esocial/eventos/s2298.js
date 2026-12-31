@@ -21,7 +21,7 @@ export const ROTULOS = {
 };
 
 // Nome do campo no 422 do gerador → campo do formulário.
-export const CAMINHOS = {
+const CAMINHOS = {
   'dadosReintegracao.empregador.tpInsc': 'tpInsc',
   'dadosReintegracao.empregador.nrInsc': 'nrInsc',
   'dadosReintegracao.cpf': 'cpf',
@@ -33,6 +33,8 @@ export const CAMINHOS = {
   'dadosReintegracao.dataRetorno': 'dataRetorno',
   'dadosReintegracao.dataEfeito': 'dataEfeito',
 };
+
+export const rotuloDoCaminho = (caminho) => ROTULOS[CAMINHOS[caminho]];
 
 export function formInicial() {
   return {
