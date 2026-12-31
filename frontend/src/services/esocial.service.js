@@ -25,11 +25,11 @@ export async function criarFuncionario(dados) {
 // Eventos do eSocial (#ES-7 — fluxo rascunho → revisar → aprovar → baixar)
 // ---------------------------------------------------------------------------
 
-// GET /eventos-esocial?clienteId=&funcionarioId= — histórico / timeline.
+// GET /eventos-esocial?clienteId=&funcionarioId=&limit= — histórico / timeline.
 // Resposta paginada: { data, total, limit, offset }.
-export async function listarEventosEsocial({ clienteId, funcionarioId } = {}) {
+export async function listarEventosEsocial({ clienteId, funcionarioId, limit } = {}) {
   const response = await api.get('/eventos-esocial', {
-    params: montarParams({ clienteId, funcionarioId }),
+    params: montarParams({ clienteId, funcionarioId, limit }),
   });
 
   return response.data;

@@ -11,9 +11,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { gerarXmlS2200 } from "../src/utils/esocial-xml.util.js";
-import { transmitirEventoEsocial } from "../src/services/esocial-transmissao.service.js";
-import { carregarConfigESocial } from "../src/config/esocial-ambiente.config.js";
+import { gerarXmlS2200 } from "../../src/utils/esocial-xml.util.js";
+import { transmitirEventoEsocial } from "../../src/services/esocial-transmissao.service.js";
+import { carregarConfigESocial } from "../../src/config/esocial-ambiente.config.js";
 
 const habilitado = process.env.ESOCIAL_GOV_INTEGRATION === "1";
 const pfxPath = process.env.ESOCIAL_TEST_PFX_PATH;

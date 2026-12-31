@@ -1,5 +1,5 @@
-// Tabelas de domínio do leiaute S-1.3 do eSocial usadas pelo formulário do
-// S-2200 (#ES-10). Cada lista vira <option> no wizard. Não é a fonte da verdade
+// Tabelas de domínio do leiaute S-1.3 (NT 08/2026) do eSocial usadas pelos formulários
+// dos eventos (#ES-10, #818). Cada lista vira <option> no wizard. Não é a fonte da verdade
 // do schema — o XSD oficial é — mas cobre os códigos correntes de cada campo do
 // gerador `gerarXmlS2200` (backend/src/utils/esocial-xml.util.js).
 //
@@ -73,31 +73,32 @@ export const TP_REG_TRAB = [
 
 export const TP_REG_PREV = [
   { value: '1', label: '1 — RGPS — Regime Geral de Previdência Social' },
-  { value: '2', label: '2 — RPPS — Regime Próprio de Previdência Social' },
-  { value: '3', label: '3 — RPPE — Regime de Previdência no Exterior' },
+  { value: '2', label: '2 — RPPS — Regime Próprio, parlamentares e militares dos Estados/DF' },
+  { value: '3', label: '3 — Regime de Previdência Social no exterior' },
+  { value: '4', label: '4 — SPSMFA — Proteção Social dos Militares das Forças Armadas' },
 ];
 
 // Tabela 1 — Categorias de trabalhador aceitas pelo S-2200 (leiaute S-1.3).
 // `estatutaria: true` obriga tpRegTrab = 2 (o gerador rejeita divergência).
 export const CATEGORIAS_S2200 = [
-  { value: '101', label: '101 — Empregado geral (inclusive doméstico e trab. rural por pequeno prazo)', estatutaria: false },
+  { value: '101', label: '101 — Empregado — geral, inclusive empregado público contratado pela CLT', estatutaria: false },
   { value: '102', label: '102 — Empregado — trabalhador rural por pequeno prazo (Lei 11.718/2008)', estatutaria: false },
   { value: '103', label: '103 — Empregado — aprendiz', estatutaria: false },
-  { value: '104', label: '104 — Empregado — contrato a termo firmado por lei específica', estatutaria: false },
-  { value: '105', label: '105 — Empregado — contrato de trabalho intermitente', estatutaria: false },
+  { value: '104', label: '104 — Empregado — doméstico', estatutaria: false },
+  { value: '105', label: '105 — Empregado — contrato a termo da Lei 9.601/1998', estatutaria: false },
   { value: '106', label: '106 — Trabalhador temporário (Lei 6.019/1974)', estatutaria: false },
-  { value: '107', label: '107 — Empregado — cargo eletivo (RGPS)', estatutaria: false },
-  { value: '108', label: '108 — Empregado — cargo eletivo (outros regimes)', estatutaria: false },
-  { value: '111', label: '111 — Empregado — contrato de trabalho verde e amarelo', estatutaria: false },
-  { value: '301', label: '301 — Servidor público titular de cargo efetivo / vitalício', estatutaria: true },
+  { value: '107', label: '107 — Empregado — Verde e Amarelo, sem acordo de antecipação da multa do FGTS (até 2022)', estatutaria: false },
+  { value: '108', label: '108 — Empregado — Verde e Amarelo, com acordo de antecipação da multa do FGTS (até 2022)', estatutaria: false },
+  { value: '111', label: '111 — Empregado — contrato de trabalho intermitente', estatutaria: false },
+  { value: '301', label: '301 — Servidor público titular de cargo efetivo, magistrado ou membro do Ministério Público', estatutaria: true },
   { value: '302', label: '302 — Servidor público ocupante de cargo exclusivo em comissão', estatutaria: true },
   { value: '303', label: '303 — Exercente de mandato eletivo', estatutaria: true },
-  { value: '306', label: '306 — Servidor público indicado para conselho ou órgão deliberativo', estatutaria: true },
-  { value: '307', label: '307 — Militar', estatutaria: true },
+  { value: '306', label: '306 — Servidor público contratado por tempo determinado (regime administrativo especial)', estatutaria: true },
+  { value: '307', label: '307 — Militar dos Estados e do Distrito Federal', estatutaria: true },
   { value: '309', label: '309 — Agente público — outros', estatutaria: true },
-  { value: '310', label: '310 — Servidor público contratado por tempo determinado', estatutaria: true },
-  { value: '312', label: '312 — Servidor público titular de cargo efetivo (magistério)', estatutaria: true },
-  { value: '314', label: '314 — Servidor público — demais agentes públicos', estatutaria: true },
+  { value: '310', label: '310 — Servidor público eventual', estatutaria: true },
+  { value: '312', label: '312 — Auxiliar local', estatutaria: true },
+  { value: '314', label: '314 — Militar das Forças Armadas', estatutaria: true },
 ];
 
 export const CATEGORIAS_ESTATUTARIAS = new Set(
@@ -137,9 +138,14 @@ export const NAT_ATIVIDADE = [
 
 export const IND_APRENDIZ = [
   { value: '1', label: '1 — Contratação direta pelo estabelecimento cumpridor da cota' },
-  { value: '2', label: '2 — Contratação de aprendiz por entidade sem fins lucrativos' },
-  { value: '3', label: '3 — Contratação de aprendiz por instituição de ensino técnico / SNA' },
+  { value: '2', label: '2 — Contratação indireta por entidade sem fins lucrativos ou de prática desportiva' },
 ];
+
+// Mês da data-base da categoria profissional (dtBase): de 1 a 12.
+export const MES_DATA_BASE = [
+  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+].map((nome, i) => ({ value: String(i + 1), label: nome }));
 
 // --- Regime estatutário (infoEstatutario) ----------------------------
 
@@ -155,8 +161,10 @@ export const TP_PROVIMENTO = [
 ];
 
 export const TP_PLANO_RP = [
-  { value: '1', label: '1 — RPPS' },
-  { value: '2', label: '2 — Previdência complementar (regime de previdência complementar)' },
+  { value: '0', label: '0 — Sem segregação da massa' },
+  { value: '1', label: '1 — Fundo em capitalização' },
+  { value: '2', label: '2 — Fundo em repartição' },
+  { value: '3', label: '3 — Mantido pelo Tesouro' },
 ];
 
 // --- infoContrato -----------------------------------------------------
@@ -183,13 +191,13 @@ export const TP_CONTRATO = [
 // qualquer código fora dele. Testado em backend/tests/esocial-tabelas-sync.test.js.
 // Código 1 não existe no domínio aceito pelo gerador; 8 é reservado/não usado.
 export const TP_JORNADA = [
-  { value: '2', label: '2 — Jornada 12 x 36 (12 de trabalho por 36 de descanso)' },
-  { value: '3', label: '3 — Jornada com horário diário fixo e folga variável' },
-  { value: '4', label: '4 — Jornada com horário diário fixo e variável (dias úteis e sábado)' },
-  { value: '5', label: '5 — Jornada com horário diário e folga variáveis' },
-  { value: '6', label: '6 — Demais tipos de jornada' },
-  { value: '7', label: '7 — Jornada isenta de controle' },
-  { value: '9', label: '9 — Regime de sobreaviso' },
+  { value: '2', label: '2 — Jornada 12 x 36 (12 horas de trabalho por 36 de descanso)' },
+  { value: '3', label: '3 — Horário diário fixo e folga variável' },
+  { value: '4', label: '4 — Horário diário fixo e folga fixa no domingo' },
+  { value: '5', label: '5 — Horário diário fixo e folga fixa, exceto no domingo' },
+  { value: '6', label: '6 — Horário diário fixo e folga fixa em outro dia, com folga periódica no domingo' },
+  { value: '7', label: '7 — Turno ininterrupto de revezamento' },
+  { value: '9', label: '9 — Demais tipos de jornada' },
 ];
 
 export const TMP_PARCIAL = [
@@ -199,76 +207,132 @@ export const TMP_PARCIAL = [
   { value: '3', label: '3 — Tempo parcial — limitado a 26 horas semanais' },
 ];
 
-// --- Dependentes (Tabela 14 — parcial) ------------------------------
+// --- Dependentes (Tabela 07: tipos vigentes; 04 e 07 acabaram em 2023) ---
 
 export const TP_DEPENDENTE = [
   { value: '01', label: '01 — Cônjuge' },
-  { value: '02', label: '02 — Companheiro(a) com filho(a) ou união estável há mais de 5 anos' },
+  { value: '02', label: '02 — Companheiro(a) com filho, mais de 5 anos de convivência ou união estável declarada' },
   { value: '03', label: '03 — Filho(a) ou enteado(a)' },
-  { value: '04', label: '04 — Filho(a)/enteado(a) universitário(a) ou em escola técnica (até 24 anos)' },
-  { value: '06', label: '06 — Irmão(ã), neto(a) ou bisneto(a) com guarda judicial' },
-  { value: '07', label: '07 — Pais, avós e bisavós' },
-  { value: '09', label: '09 — Incapaz, do qual o contribuinte é tutor ou curador' },
-  { value: '10', label: '10 — Ex-cônjuge / outros dependentes (pensão de alimentos)' },
-  { value: '11', label: '11 — Agregado / outros' },
-  { value: '12', label: '12 — Ex-cônjuge sem pensão de alimentos' },
-  { value: '99', label: '99 — Dependente exclusivamente para fins previdenciários' },
+  { value: '06', label: '06 — Irmão(ã), neto(a) ou bisneto(a) sem arrimo dos pais, com guarda judicial' },
+  { value: '09', label: '09 — Pais, avós e bisavós' },
+  { value: '10', label: '10 — Menor pobre com guarda judicial' },
+  { value: '11', label: '11 — Pessoa absolutamente incapaz, sob tutela ou curatela' },
+  { value: '12', label: '12 — Ex-cônjuge' },
+  { value: '99', label: '99 — Agregado/outros' },
 ];
 
-// --- Afastamento (Tabela 18) e desligamento (Tabela 19 — parcial) ---
+// --- Afastamento (Tabela 18) e desligamento (Tabela 19: motivos vigentes) ---
 
 // Tabela 18 (NT 08/2026): motivos vigentes que cabem nas categorias do S-2200.
+// `categorias`: só estas aceitam o motivo ("1XX" = começa com 1). Sem a chave, todas.
+// `inicio`: o motivo só vale para afastamentos a partir desta data.
 export const MOTIVOS_AFASTAMENTO = [
   { value: '01', label: '01 — Acidente/doença do trabalho' },
   { value: '03', label: '03 — Acidente/doença não relacionada ao trabalho' },
-  { value: '05', label: '05 — Servidor/militar — licença estatutária sem remuneração' },
-  { value: '06', label: '06 — Aposentadoria por invalidez' },
+  { value: '05', label: '05 — Servidor/militar — licença estatutária sem remuneração', categorias: '3XX 410' },
+  { value: '06', label: '06 — Aposentadoria por invalidez', categorias: '1XX 3XX' },
   { value: '07', label: '07 — Acompanhamento de familiar enfermo' },
-  { value: '10', label: '10 — Servidor/militar — licença estatutária com remuneração' },
+  { value: '10', label: '10 — Servidor/militar — licença estatutária com remuneração', categorias: '3XX 410' },
   { value: '11', label: '11 — Cárcere' },
-  { value: '12', label: '12 — Candidatura a cargo eletivo — celetista' },
-  { value: '13', label: '13 — Candidatura a cargo eletivo — servidor público' },
+  { value: '12', label: '12 — Candidatura a cargo eletivo — celetista', categorias: '1XX' },
+  { value: '13', label: '13 — Candidatura a cargo eletivo — servidor público', categorias: '1XX 3XX' },
   { value: '15', label: '15 — Férias ou recesso' },
   { value: '16', label: '16 — Licença remunerada' },
   { value: '17', label: '17 — Licença-maternidade' },
-  { value: '18', label: '18 — Licença-maternidade — prorrogação (Empresa Cidadã)' },
+  { value: '18', label: '18 — Licença-maternidade — prorrogação (Empresa Cidadã)', inicio: '2018-01-01' },
   { value: '19', label: '19 — Licença-maternidade — aborto não criminoso' },
   { value: '20', label: '20 — Licença-maternidade — adoção, guarda judicial ou cônjuge sobrevivente' },
   { value: '21', label: '21 — Licença não remunerada ou suspensão contratual por obrigação legal' },
-  { value: '22', label: '22 — Mandato eleitoral' },
-  { value: '24', label: '24 — Mandato sindical' },
+  { value: '22', label: '22 — Mandato eleitoral', categorias: '1XX 3XX' },
+  { value: '24', label: '24 — Mandato sindical', categorias: '1XX 2XX 3XX 721' },
   { value: '25', label: '25 — Mulher vítima de violência (Lei Maria da Penha)' },
-  { value: '27', label: '27 — Qualificação — suspensão do contrato (CLT art. 476-A)' },
+  { value: '27', label: '27 — Qualificação — suspensão do contrato (CLT art. 476-A)', categorias: '1XX' },
   { value: '29', label: '29 — Serviço militar obrigatório' },
-  { value: '31', label: '31 — Servidor público em disponibilidade' },
-  { value: '35', label: '35 — Licença-maternidade — antecipação/prorrogação por atestado' },
-  { value: '36', label: '36 — Mandato eletivo para cargo em comissão' },
-  { value: '39', label: '39 — Servidor público — suspensão por falta de recadastramento' },
-  { value: '41', label: '41 — Qualificação — Lei 14.457/2022, art. 15' },
-  { value: '42', label: '42 — Qualificação — Lei 14.457/2022, art. 17' },
-  { value: '43', label: '43 — Licença-maternidade — prorrogação, síndrome do vírus Zika' },
-  { value: '44', label: '44 — Suspensão por ação de rescisão indireta' },
-  { value: '45', label: '45 — Suspensão para inquérito de falta grave' },
-  { value: '46', label: '46 — Licença-paternidade (a partir de 2027)' },
-  { value: '47', label: '47 — Licença-paternidade — Empresa Cidadã (a partir de 2027)' },
-  { value: '48', label: '48 — Licença-paternidade — adoção, guarda ou responsável sobrevivente (a partir de 2027)' },
-  { value: '49', label: '49 — Licença-paternidade — antecipação/prorrogação por atestado (a partir de 2027)' },
-  { value: '50', label: '50 — Licença-paternidade — criança com deficiência (a partir de 2027)' },
-  { value: '51', label: '51 — Licença-paternidade — equiparada, sem mãe no registro (a partir de 2027)' },
-  { value: '52', label: '52 — Licença-paternidade — equiparada, adoção só pelo pai (a partir de 2027)' },
-  { value: '53', label: '53 — Gestante/lactante afastada de atividade insalubre' },
+  { value: '31', label: '31 — Servidor público em disponibilidade', categorias: '301 307 314' },
+  { value: '35', label: '35 — Licença-maternidade — antecipação/prorrogação por atestado', inicio: '2018-07-01' },
+  { value: '36', label: '36 — Mandato eletivo para cargo em comissão', categorias: '303 304', inicio: '2021-05-10' },
+  { value: '39', label: '39 — Servidor público — suspensão por falta de recadastramento', categorias: '101 3XX 410' },
+  { value: '41', label: '41 — Qualificação — Lei 14.457/2022, art. 15', categorias: '1XX', inicio: '2022-05-05' },
+  { value: '42', label: '42 — Qualificação — Lei 14.457/2022, art. 17', categorias: '1XX', inicio: '2022-05-05' },
+  { value: '43', label: '43 — Licença-maternidade — prorrogação, síndrome do vírus Zika', inicio: '2025-07-02' },
+  { value: '44', label: '44 — Suspensão por ação de rescisão indireta', categorias: '1XX 3XX' },
+  { value: '45', label: '45 — Suspensão para inquérito de falta grave', categorias: '1XX 3XX' },
+  { value: '46', label: '46 — Licença-paternidade (a partir de 2027)', inicio: '2027-01-01' },
+  { value: '47', label: '47 — Licença-paternidade — Empresa Cidadã (a partir de 2027)', inicio: '2027-01-01' },
+  { value: '48', label: '48 — Licença-paternidade — adoção, guarda ou responsável sobrevivente (a partir de 2027)', inicio: '2027-01-01' },
+  { value: '49', label: '49 — Licença-paternidade — antecipação/prorrogação por atestado (a partir de 2027)', inicio: '2027-01-01' },
+  { value: '50', label: '50 — Licença-paternidade — criança com deficiência (a partir de 2027)', inicio: '2027-01-01' },
+  { value: '51', label: '51 — Licença-paternidade — equiparada, sem mãe no registro (a partir de 2027)', inicio: '2027-01-01' },
+  { value: '52', label: '52 — Licença-paternidade — equiparada, adoção só pelo pai (a partir de 2027)', inicio: '2027-01-01' },
+  { value: '53', label: '53 — Gestante/lactante afastada de atividade insalubre', categorias: '1XX 3XX 4XX' },
+];
+
+// Campos do S-2230 que dependem do motivo.
+export const TP_ACID_TRANSITO = [
+  { value: '1', label: '1 — Atropelamento' },
+  { value: '2', label: '2 — Colisão' },
+  { value: '3', label: '3 — Outros' },
+];
+
+export const ONUS_REMUNERACAO = [
+  { value: '1', label: '1 — Só do empregador' },
+  { value: '2', label: '2 — Só do sindicato' },
+  { value: '3', label: '3 — Parte do empregador, com a diferença paga pelo sindicato' },
+];
+
+// Tipo de reintegração (S-2298).
+export const TP_REINTEGRACAO = [
+  { value: '1', label: '1 — Reintegração por decisão judicial' },
+  { value: '2', label: '2 — Reintegração por anistia legal' },
+  { value: '3', label: '3 — Reversão de servidor público (só administração pública)' },
+  { value: '4', label: '4 — Recondução de servidor público (só administração pública)' },
+  { value: '5', label: '5 — Reinclusão de militar (só administração pública)' },
+  { value: '6', label: '6 — Revisão de reforma de militar (só administração pública)' },
+  { value: '9', label: '9 — Outros' },
 ];
 
 export const MOTIVOS_DESLIGAMENTO = [
+  { value: '01', label: '01 — Rescisão com justa causa, por iniciativa do empregador' },
   { value: '02', label: '02 — Rescisão sem justa causa, por iniciativa do empregador' },
-  { value: '03', label: '03 — Rescisão antecipada de contrato a termo, por iniciativa do empregador' },
-  { value: '04', label: '04 — Rescisão por término do contrato a termo' },
-  { value: '07', label: '07 — Rescisão por pedido de demissão do empregado' },
-  { value: '08', label: '08 — Rescisão por falecimento do empregado' },
-  { value: '10', label: '10 — Rescisão indireta (por iniciativa do empregado)' },
-  { value: '11', label: '11 — Rescisão por acordo entre as partes (art. 484-A da CLT)' },
-  { value: '12', label: '12 — Rescisão com justa causa, por iniciativa do empregador' },
-  { value: '17', label: '17 — Rescisão por culpa recíproca' },
+  { value: '03', label: '03 — Rescisão antecipada do contrato a termo, por iniciativa do empregador' },
+  { value: '04', label: '04 — Rescisão antecipada do contrato a termo, por iniciativa do empregado' },
+  { value: '05', label: '05 — Rescisão por culpa recíproca' },
+  { value: '06', label: '06 — Rescisão por término do contrato a termo' },
+  { value: '07', label: '07 — Pedido de demissão (rescisão por iniciativa do empregado)' },
+  { value: '08', label: '08 — Rescisão por interesse do(a) empregado(a) (arts. 394 e 483, § 1º, da CLT)' },
+  { value: '09', label: '09 — Rescisão por opção do empregado, por falecimento do empregador individual ou doméstico' },
+  { value: '10', label: '10 — Falecimento do empregado' },
+  { value: '11', label: '11 — Transferência para empresa do mesmo grupo, sem rescisão' },
+  { value: '12', label: '12 — Transferência entre empresa consorciada e consórcio, sem rescisão' },
+  { value: '13', label: '13 — Transferência por sucessão (fusão, cisão ou incorporação), sem rescisão' },
+  { value: '16', label: '16 — Nulidade do contrato, mantido o direito ao salário' },
+  { value: '17', label: '17 — Rescisão indireta' },
+  { value: '21', label: '21 — Reforma militar' },
+  { value: '22', label: '22 — Reserva militar' },
+  { value: '23', label: '23 — Exoneração' },
+  { value: '24', label: '24 — Demissão (servidor público)' },
+  { value: '25', label: '25 — Vacância de cargo efetivo' },
+  { value: '26', label: '26 — Rescisão por paralisação da empresa determinada por autoridade pública' },
+  { value: '27', label: '27 — Rescisão por motivo de força maior' },
+  { value: '29', label: '29 — Redistribuição ou reforma administrativa' },
+  { value: '30', label: '30 — Mudança de regime trabalhista' },
+  { value: '32', label: '32 — Extravio de militar' },
+  { value: '33', label: '33 — Acordo entre as partes (art. 484-A da CLT)' },
+  { value: '34', label: '34 — Transferência do empregado doméstico para outro representante da família' },
+  { value: '36', label: '36 — Mudança de CPF' },
+  { value: '37', label: '37 — Remoção por alteração do órgão declarante' },
+  { value: '38', label: '38 — Aposentadoria, exceto por invalidez' },
+  { value: '39', label: '39 — Aposentadoria de servidor estatutário, por invalidez' },
+  { value: '40', label: '40 — Término de exercício de mandato' },
+  { value: '41', label: '41 — Aprendiz — desempenho insuficiente ou inadaptação' },
+  { value: '42', label: '42 — Aprendiz — ausência injustificada à escola, com perda do ano letivo' },
+  { value: '43', label: '43 — Transferência de empregado de empresa inapta por inexistência de fato' },
+  { value: '44', label: '44 — Agrupamento contratual' },
+  { value: '45', label: '45 — Exclusão de militar das Forças Armadas, com efeitos financeiros' },
+  { value: '46', label: '46 — Exclusão de militar das Forças Armadas, sem efeitos financeiros' },
+  { value: '47', label: '47 — Rescisão por encerramento da empresa, de estabelecimento ou de parte das atividades' },
+  { value: '48', label: '48 — Falecimento do empregador individual sem continuação da atividade' },
+  { value: '49', label: '49 — Falecimento do empregador doméstico sem continuação da atividade' },
 ];
 
 // Tipo de logradouro — campo livre curto (ex.: "R", "AV", "TV"). Sem tabela
@@ -374,4 +438,24 @@ export function parseValorMonetario(valor) {
   }
   const numero = Number(s);
   return Number.isFinite(numero) ? numero : NaN;
+}
+
+/** "dd/mm/aaaa" ou "aaaa-mm-dd" em "aaaa-mm-dd", para comparar datas. Vazio se inválida. */
+export function dataParaIso(valor) {
+  const texto = String(valor ?? '').trim();
+  if (!validarDataCivil(texto)) return '';
+  return texto.includes('/') ? texto.split('/').reverse().join('-') : texto;
+}
+
+/** Data ISO (com ou sem hora) em "dd/mm/aaaa", o formato dos campos. Vazio se inválida. */
+export function dataParaCampo(valor) {
+  const iso = String(valor ?? '').slice(0, 10);
+  return /^\d{4}-/.test(iso) && validarDataCivil(iso) ? iso.split('-').reverse().join('/') : '';
+}
+
+/** Dia de hoje, mais `dias`, em "aaaa-mm-dd" no fuso do navegador. */
+export function hojeIso(dias = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + dias);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
