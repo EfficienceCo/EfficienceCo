@@ -193,7 +193,7 @@ async function preencherFormularioS2200Estatutario(page: Page) {
   const vinc = g('Vínculo');
   await vinc.getByLabel('Empregador — número de inscrição').fill('12345678000199');
   await vinc.getByLabel('Matrícula').fill('MAT-EST-001');
-  // 301 — Servidor público titular de cargo efetivo / vitalício (categoria estatutária)
+  // 301 — Servidor público titular de cargo efetivo (categoria estatutária)
   await vinc.getByLabel('Categoria do trabalhador').selectOption('301');
   await vinc.getByLabel('Data de admissão').fill('02/02/2026');
 
@@ -211,6 +211,7 @@ async function preencherFormularioS2200Estatutario(page: Page) {
   await g('Local de trabalho').getByLabel(/^Número de inscrição/).fill('12345678000199');
 
   const hor = g('Horário contratual');
+  await hor.getByLabel('Quantidade de horas semanais').fill('40');
   await hor.getByLabel('Tipo de jornada').selectOption('2');
   await hor.getByLabel('Descrição da jornada').fill('Segunda a sexta, 08h às 17h');
 }
@@ -388,7 +389,7 @@ test.describe('eSocial — wizard /dashboard/dp/esocial (issue #379)', () => {
     // Sem o indicador de teto do RGPS preenchido, o RPPS barra o avanço —
     // espelhando a exigência do backend (montarInfoEstatutario) para tpRegPrev=2.
     await page.getByRole('button', { name: 'Revisar' }).click();
-    await expect(page.getByText(/pendência\(s\) antes de revisar/)).toContainText('teto do RGPS');
+    await expect(page.getByText(/pendência\(s\) antes de revisar/).locator('..')).toContainText('teto do RGPS');
 
     await est.getByLabel(/Indicador de teto do RGPS/).selectOption('S');
     await page.getByRole('button', { name: 'Revisar' }).click();
@@ -399,7 +400,7 @@ test.describe('eSocial — wizard /dashboard/dp/esocial (issue #379)', () => {
     expect(evento.dados_formulario.dadosAdmissao.estatutario.indTetoRGPS).toBe('S');
   });
 
-  test('categoria 111 (contrato verde e amarelo) não exige horas semanais nem trabalho noturno', async ({ page }) => {
+  test('categoria 111 (contrato intermitente) não exige horas semanais nem trabalho noturno', async ({ page }) => {
     await page.getByRole('button', { name: 'Avançar para o formulário' }).click();
     await preencherFormularioS2200(page);
 

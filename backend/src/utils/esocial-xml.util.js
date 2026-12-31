@@ -1389,7 +1389,7 @@ const RAIZ_S2230 = "evtAfastTemp";
 
 // Tabela 18 (leiaute S-1.3 NT 08/2026): código -> [início, término, categorias].
 // Sem categorias = todas. "1XX" casa pelo primeiro dígito.
-const TABELA_18 = {
+export const TABELA_18 = {
   "01": ["2014-01-01"], "03": ["2014-01-01"],
   "05": ["2014-01-01", null, "3XX 410"], "06": ["2014-01-01", null, "1XX 3XX"],
   "07": ["2014-01-01"], "08": ["2014-01-01", "2021-07-18"],

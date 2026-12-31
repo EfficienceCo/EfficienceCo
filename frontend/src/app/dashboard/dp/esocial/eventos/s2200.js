@@ -3,6 +3,7 @@
 import {
   CATEGORIAS_ESTATUTARIAS,
   CATEGORIAS_S2200,
+  MES_DATA_BASE,
   parseValorMonetario,
   validarCpf,
   validarDataCivil,
@@ -304,7 +305,7 @@ export function validarFormulario(form) {
   exigir(a.horContratual.descricaoJornada, 'Horário — descrição da jornada');
   // Espelha montarHorContratual em esocial-xml.util.js: qtdHrsSem e
   // horarioNoturno são obrigatórios para qualquer categoria, exceto 111
-  // (contrato verde e amarelo).
+  // (contrato intermitente).
   if (a.codCateg !== '111') {
     exigir(a.horContratual.qtdHrsSem, 'Horário — quantidade de horas semanais');
     exigir(a.horContratual.horarioNoturno, 'Horário — trabalho noturno');
@@ -341,8 +342,8 @@ export function validarFormulario(form) {
     }
     exigir(a.tpRegJor, 'Celetista — regime de jornada');
     exigir(a.natAtividade, 'Celetista — natureza da atividade');
-    if (a.dtBase && !(/^\d{1,2}$/.test(String(a.dtBase)) && Number(a.dtBase) >= 1 && Number(a.dtBase) <= 31)) {
-      erros['Celetista — dia base (dtBase)'] = 'Informe um dia do mês entre 1 e 31.';
+    if (a.dtBase && !MES_DATA_BASE.some((mes) => mes.value === String(a.dtBase))) {
+      erros['Celetista — mês da data-base'] = 'Escolha o mês.';
     }
   }
 

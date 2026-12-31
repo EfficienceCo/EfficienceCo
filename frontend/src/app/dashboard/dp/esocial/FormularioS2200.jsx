@@ -5,6 +5,7 @@ import {
   GRAU_INSTRUCAO,
   IND_ADMISSAO,
   IND_APRENDIZ,
+  MES_DATA_BASE,
   MOTIVOS_AFASTAMENTO,
   MOTIVOS_DESLIGAMENTO,
   NAT_ATIVIDADE,
@@ -228,7 +229,7 @@ export default function FormularioS2200({ form, setForm }) {
             ) : null}
             <CampoSelect label="Regime de jornada" obrigatorio opcoes={TP_REG_JOR} value={a.tpRegJor} onChange={(v) => atualizarAdmissao('tpRegJor', v)} />
             <CampoSelect label="Natureza da atividade" obrigatorio opcoes={NAT_ATIVIDADE} value={a.natAtividade} onChange={(v) => atualizarAdmissao('natAtividade', v)} />
-            <Campo label="Dia base (dtBase)" placeholder="Dia do mês (1-31)" value={a.dtBase} onChange={(v) => atualizarAdmissao('dtBase', v)} />
+            <CampoSelect label="Mês da data-base" opcoes={MES_DATA_BASE} value={a.dtBase} onChange={(v) => atualizarAdmissao('dtBase', v)} />
             <Campo label="CNPJ do sindicato da categoria" obrigatorio value={a.cnpjSindCategProf} onChange={(v) => atualizarAdmissao('cnpjSindCategProf', v)} />
           </Fieldset>
         ) : (

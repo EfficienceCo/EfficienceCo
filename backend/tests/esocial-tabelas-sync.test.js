@@ -1,7 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { TP_JORNADA as TP_JORNADA_BACK } from "../src/utils/esocial-xml.util.js";
-import { TP_JORNADA as TP_JORNADA_FRONT, MOTIVOS_AFASTAMENTO } from "../../frontend/src/lib/esocial-tabelas.js";
+import { TABELA_18, TP_JORNADA as TP_JORNADA_BACK } from "../src/utils/esocial-xml.util.js";
+import {
+  CATEGORIAS_S2200,
+  IND_APRENDIZ,
+  MES_DATA_BASE,
+  MOTIVOS_AFASTAMENTO,
+  MOTIVOS_DESLIGAMENTO,
+  TP_DEPENDENTE,
+  TP_JORNADA as TP_JORNADA_FRONT,
+  TP_PLANO_RP,
+  TP_REG_PREV,
+} from "../../frontend/src/lib/esocial-tabelas.js";
 
 // Bug #436 (reconciliação de tabelas de domínio): o formulário do wizard
 // (frontend) e o gerador de XML (backend/src/utils/esocial-xml.util.js) mantêm
@@ -50,5 +60,57 @@ describe("MOTIVOS_AFASTAMENTO — Tabela 18", () => {
     assert.match(rotulo("17"), /^17 — Licença-maternidade$/);
     assert.match(rotulo("18"), /Empresa Cidadã/);
     assert.match(rotulo("21"), /não remunerada/);
+  });
+
+  it("categorias e início de vigência são os mesmos do gerador", () => {
+    for (const { value, categorias, inicio } of MOTIVOS_AFASTAMENTO) {
+      const [inicioBack, fimBack, categoriasBack] = TABELA_18[value];
+      assert.equal(categorias, categoriasBack, `categorias do motivo ${value}`);
+      assert.equal(inicio ?? "2014-01-01", inicioBack, `início do motivo ${value}`);
+      assert.ok(!fimBack, `motivo ${value} já foi encerrado`);
+    }
+  });
+});
+
+// Esperado tirado das tabelas oficiais (leiaute S-1.3 NT 08/2026), só com códigos vigentes.
+describe("demais tabelas — códigos e rótulos oficiais", () => {
+  const codigos = (tabela) => tabela.map((o) => o.value).join(" ");
+  const rotulo = (tabela, codigo) => tabela.find((o) => o.value === codigo).label;
+
+  it("motivos de desligamento (Tabela 19)", () => {
+    assert.equal(
+      codigos(MOTIVOS_DESLIGAMENTO),
+      "01 02 03 04 05 06 07 08 09 10 11 12 13 16 17 21 22 23 24 25 26 27 29 30 32 33 34 36 37 38 39 " +
+        "40 41 42 43 44 45 46 47 48 49",
+    );
+    assert.match(rotulo(MOTIVOS_DESLIGAMENTO, "02"), /sem justa causa, por iniciativa do empregador/);
+    assert.match(rotulo(MOTIVOS_DESLIGAMENTO, "07"), /iniciativa do empregado/);
+    assert.match(rotulo(MOTIVOS_DESLIGAMENTO, "10"), /Falecimento do empregado/);
+    assert.match(rotulo(MOTIVOS_DESLIGAMENTO, "17"), /indireta/);
+    assert.match(rotulo(MOTIVOS_DESLIGAMENTO, "33"), /Acordo entre as partes/);
+  });
+
+  it("categorias (Tabela 01)", () => {
+    assert.equal(
+      codigos(CATEGORIAS_S2200),
+      "101 102 103 104 105 106 107 108 111 301 302 303 306 307 309 310 312 314",
+    );
+    assert.match(rotulo(CATEGORIAS_S2200, "104"), /doméstico/);
+    assert.match(rotulo(CATEGORIAS_S2200, "111"), /intermitente/);
+    assert.match(rotulo(CATEGORIAS_S2200, "307"), /Militar dos Estados/);
+  });
+
+  it("dependentes, aprendiz, plano, regime previdenciário e data-base", () => {
+    assert.equal(codigos(TP_DEPENDENTE), "01 02 03 06 09 10 11 12 99");
+    assert.equal(codigos(IND_APRENDIZ), "1 2");
+    assert.equal(codigos(TP_PLANO_RP), "0 1 2 3");
+    assert.equal(codigos(TP_REG_PREV), "1 2 3 4");
+    assert.equal(codigos(MES_DATA_BASE), "1 2 3 4 5 6 7 8 9 10 11 12");
+  });
+
+  it("jornada (tpJornada)", () => {
+    assert.match(rotulo(TP_JORNADA_FRONT, "2"), /12 x 36/);
+    assert.match(rotulo(TP_JORNADA_FRONT, "4"), /folga fixa no domingo/);
+    assert.match(rotulo(TP_JORNADA_FRONT, "7"), /Turno ininterrupto/);
   });
 });
