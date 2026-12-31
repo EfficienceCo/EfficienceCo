@@ -18,7 +18,6 @@ import {
 import {
   CamposCeletista,
   CamposEndereco,
-  CamposLocal,
   CamposPessoais,
   SecaoAprendiz,
   SecaoContato,
@@ -26,6 +25,7 @@ import {
   SecaoDuracao,
   SecaoFuncao,
   SecaoHorario,
+  SecaoLocal,
   SecaoObservacoes,
   SecaoRemuneracao,
 } from './blocos';
@@ -82,6 +82,7 @@ export default function FormularioS2200(props) {
       <SecaoDependentes
         campo={pessoal}
         dependentes={dependentes}
+        comSexo={a.tpRegPrev === '2'}
         onAdicionar={() => alterarDependentes([...dependentes, DEPENDENTE_VAZIO])}
         onRemover={(indice) => alterarDependentes(dependentes.filter((_, i) => i !== indice))}
       />
@@ -163,9 +164,7 @@ export default function FormularioS2200(props) {
         </>
       ) : null}
 
-      <Fieldset titulo="Local de trabalho">
-        <CamposLocal campo={contrato} />
-      </Fieldset>
+      <SecaoLocal campo={contrato} codCateg={a.codCateg} />
 
       <SecaoHorario campo={contrato} codCateg={a.codCateg} data={dataParaIso(a.dataAdmissao)} />
 

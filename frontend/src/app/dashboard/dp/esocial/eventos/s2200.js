@@ -10,9 +10,14 @@ import {
 import {
   ENDERECO_VAZIO,
   criarRegras,
+  montarAprendiz,
   montarDependentes,
+  montarDuracao,
+  montarHorario,
+  montarLocal,
   montarObservacoes,
   rotuloDoBloco,
+  validarAprendiz,
   validarCargo,
   validarCeletista,
   validarContato,
@@ -78,7 +83,7 @@ export function formInicial() {
       funcao: { nome: '', cbo: '' },
       remuneracao: { valorSalarioFixo: '', unidadeSalarioFixo: '5', descricaoSalarioVariavel: '' },
       duracao: { tpContr: '1', dataTermino: '', clausulaAssecuratoria: '', objetoDeterminante: '' },
-      localTrabalho: { tpInsc: '1', nrInsc: '', descricaoComplementar: '' },
+      localTrabalho: { tpInsc: '1', nrInsc: '', descricaoComplementar: '', endereco: ENDERECO_VAZIO },
       horContratual: {
         qtdHrsSem: '',
         tpJornada: '',
@@ -125,7 +130,7 @@ export function montarPayload(form) {
   const contato = form.incluiContato ? limparVazios(f.contato) : undefined;
   if (contato) funcionario.contato = contato;
 
-  const dependentes = montarDependentes(f.dependentes || []);
+  const dependentes = montarDependentes(f.dependentes, { tpRegPrev: a.tpRegPrev });
   if (dependentes) funcionario.dependentes = dependentes;
 
   const dadosAdmissao = {
@@ -137,8 +142,8 @@ export function montarPayload(form) {
     tpRegPrev: a.tpRegPrev,
     cadIni: a.cadIni,
     cargo: limparVazios(a.cargo),
-    localTrabalho: limparVazios(a.localTrabalho),
-    horContratual: limparVazios(a.horContratual),
+    localTrabalho: montarLocal(a.localTrabalho, { codCateg: a.codCateg }),
+    horContratual: montarHorario(a.horContratual),
   };
 
   // remuneracao/duracao só existem para o regime celetista — o gerador
@@ -146,7 +151,7 @@ export function montarPayload(form) {
   // tpRegTrab=2 (estatutário).
   if (!estatutaria) {
     dadosAdmissao.remuneracao = limparVazios(a.remuneracao);
-    dadosAdmissao.duracao = limparVazios(a.duracao);
+    dadosAdmissao.duracao = montarDuracao(a.duracao, { comClausula: true });
   }
 
   if (form.incluiFuncao) {
@@ -181,7 +186,7 @@ export function montarPayload(form) {
       dadosAdmissao.fgts = { dataOpcao: a.fgts.dataOpcao };
     }
     if (form.incluiAprendiz) {
-      const aprendiz = limparVazios(a.aprendiz);
+      const aprendiz = montarAprendiz(a.aprendiz);
       if (aprendiz) dadosAdmissao.aprendiz = aprendiz;
     }
   }
@@ -209,11 +214,12 @@ export function validarFormulario(form) {
     erros[rotuloDoBloco(caminho)] ??= mensagem;
   };
   const { exigir, data } = criarRegras(erro);
+  const dataAdmissao = dataParaIso(a.dataAdmissao);
 
   // Trabalhador
   if (!f.cpf) erro('cpf', 'Campo obrigatório.');
   else if (!validarCpf(f.cpf)) erro('cpf', 'CPF inválido (dígitos verificadores não conferem).');
-  validarPessoais(f, erro);
+  validarPessoais(f, erro, { data: dataAdmissao });
   data('dataNascimento', f.dataNascimento);
   // Nesta versão o wizard só cobre trabalhador nascido no Brasil — o gerador
   // do S-2200 não emite o grupo de imigrante, e não há campos para isso.
@@ -225,7 +231,10 @@ export function validarFormulario(form) {
   }
   validarEndereco(f.endereco, erro);
   if (form.incluiContato) validarContato(f.contato, erro);
-  validarDependentes(f.dependentes || [], erro);
+  validarDependentes(f.dependentes, erro, {
+    tpRegPrev: a.tpRegPrev,
+    sexoObrigatorio: a.cadIni === 'N',
+  });
 
   // Vínculo
   exigir('empregador.tpInsc', a.empregador.tpInsc);
@@ -253,11 +262,8 @@ export function validarFormulario(form) {
     validarRemuneracao(a.remuneracao, erro);
     validarDuracao(a.duracao, erro, { comClausula: true });
   }
-  validarLocal(a.localTrabalho, erro);
-  validarHorario(a.horContratual, erro, {
-    codCateg: a.codCateg,
-    data: dataParaIso(a.dataAdmissao),
-  });
+  validarLocal(a.localTrabalho, erro, { codCateg: a.codCateg });
+  validarHorario(a.horContratual, erro, { codCateg: a.codCateg, data: dataAdmissao });
 
   // Regime-específico
   if (estatutaria) {
@@ -272,11 +278,11 @@ export function validarFormulario(form) {
     if (a.indAdmissao === '3' && soDigitos(a.nrProcTrab).length !== 20) {
       erro('nrProcTrab', 'Informe os 20 dígitos do processo judicial.');
     }
-    validarCeletista(a, erro);
+    validarCeletista(a, erro, { codCateg: a.codCateg });
   }
 
   if (form.incluiFuncao) validarFuncao(a.funcao, erro);
-  if (form.incluiAprendiz && !estatutaria) exigir('aprendiz.indAprend', a.aprendiz.indAprend);
+  if (form.incluiAprendiz && !estatutaria) validarAprendiz(a.aprendiz, erro);
   if (form.incluiFgts && !estatutaria) {
     data('fgts.dataOpcao', a.fgts.dataOpcao, { obrigatoria: false });
   }

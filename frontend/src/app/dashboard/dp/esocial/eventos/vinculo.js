@@ -5,6 +5,7 @@ import {
   soDigitos,
   validarCpf,
 } from '../../../../../lib/esocial-tabelas.js';
+import { valoresDe } from './preenchimento.js';
 
 export const ROTULOS_VINCULO = {
   tpInsc: 'Empregador — tipo de inscrição',
@@ -16,40 +17,17 @@ export const ROTULOS_VINCULO = {
 
 export const VINCULO_INICIAL = { tpInsc: '1', nrInsc: '', cpf: '', matricula: '', codCateg: '' };
 
-// Status em que o S-2200 já passou pela aprovação e não foi recusado pelo governo.
-const STATUS_VALIDOS = new Set(['aprovado', 'transmitindo', 'transmitido', 'aceito']);
+// De onde vem o vínculo: o S-2206 pode ter mudado a categoria informada na admissão.
+export const FONTES_DO_VINCULO = ['S-2200', 'S-2206'];
 
-/** Resumo do S-2200 aprovado mais recente. O cadastro não guarda matrícula nem empregador. */
-export function escolherAdmissao(eventos) {
-  return (
-    eventos
-      .filter((e) => e.tipo_evento === 'S-2200' && STATUS_VALIDOS.has(e.status))
-      .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))[0] || null
-  );
-}
-
-/** Campos do vínculo conhecidos pelo cadastro e pelo S-2200 aprovado (ambos podem faltar). */
-export function lerVinculo(funcionario, admissao) {
-  const dados = admissao?.dados_formulario;
-  const a = dados?.dadosAdmissao;
+/** O cadastro não guarda matrícula nem empregador: eles só existem nos eventos. */
+export function preencherVinculo({ funcionario, admissao, cadastral, contratual }) {
+  const vinculo = contratual ?? admissao?.dadosAdmissao ?? cadastral;
   return {
-    cpf: funcionario?.cpf || dados?.funcionario?.cpf || '',
-    tpInsc: a?.empregador?.tpInsc ? String(a.empregador.tpInsc) : '',
-    nrInsc: a?.empregador?.nrInsc || '',
-    matricula: a?.matricula || '',
-    codCateg: a?.codCateg ? String(a.codCateg) : '',
+    cpf: funcionario?.cpf ?? '',
+    ...valoresDe({ tpInsc: '', nrInsc: '' }, vinculo?.empregador),
+    ...valoresDe({ matricula: '', codCateg: '' }, vinculo),
   };
-}
-
-/** Completa só o que está vazio: a resposta pode chegar depois de a pessoa começar a digitar. */
-export function completarVazios(form, valores) {
-  const saida = { ...form };
-  // Tipo e número vão juntos: o tipo já nasce preenchido com CNPJ.
-  if (!form.nrInsc && valores.nrInsc && valores.tpInsc) saida.tpInsc = valores.tpInsc;
-  for (const [campo, valor] of Object.entries(valores)) {
-    if (campo !== 'tpInsc' && valor && !form[campo]) saida[campo] = valor;
-  }
-  return saida;
 }
 
 /** `erro(campo, mensagem)` registra o erro no rótulo do campo. */
@@ -64,8 +42,12 @@ export function validarVinculo(form, erro, { comCategoria = false } = {}) {
   if (!form.cpf) erro('cpf', 'Obrigatório.');
   else if (!validarCpf(form.cpf)) erro('cpf', 'CPF inválido.');
 
-  if (!form.matricula.trim()) erro('matricula', 'Obrigatória: a mesma informada na admissão.');
-  else if (form.matricula.trim().length > 30) erro('matricula', 'Máximo de 30 caracteres.');
+  // O S-2205 é da pessoa, não do contrato: não tem matrícula.
+  if (form.matricula !== undefined) {
+    const matricula = form.matricula.trim();
+    if (!matricula) erro('matricula', 'Obrigatória: a mesma informada na admissão.');
+    else if (matricula.length > 30) erro('matricula', 'Máximo de 30 caracteres.');
+  }
 
   if (comCategoria && !form.codCateg) erro('codCateg', 'Escolha a categoria.');
 }
@@ -74,7 +56,7 @@ export function montarVinculo(form) {
   return {
     empregador: { tpInsc: form.tpInsc, nrInsc: soDigitos(form.nrInsc) },
     cpf: soDigitos(form.cpf),
-    matricula: form.matricula.trim(),
+    ...(form.matricula === undefined ? {} : { matricula: form.matricula.trim() }),
   };
 }
 

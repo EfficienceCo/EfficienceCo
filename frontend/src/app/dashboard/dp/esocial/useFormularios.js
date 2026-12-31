@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { buscarEventoEsocial, listarEventosEsocial } from '../../../../services/esocial.service';
 import { EVENTOS_COM_FORMULARIO } from './eventos';
-import { completarVazios, escolherAdmissao, lerVinculo } from './eventos/vinculo';
+import { dadosDasFontes, escolherFontes, mesclar } from './eventos/preenchimento';
 
 // Guarda um formulário por evento e funcionário: trocar de evento e voltar não perde o que
 // foi digitado, e os dados de uma pessoa nunca aparecem no evento de outra.
@@ -13,34 +13,32 @@ export function useFormularios() {
     setFormularios((todos) => (todos[chave] ? { ...todos, [chave]: mudar(todos[chave]) } : todos));
   }, []);
 
-  /** Abre o formulário; na primeira vez, completa com o cadastro e com o S-2200 aprovado. */
+  /** Abre o formulário; na primeira vez, preenche com os eventos aprovados e o cadastro. */
   async function abrir({ chave, tipoEvento, clienteId, funcionario }) {
     if (abertos.current.has(chave)) return;
     abertos.current.add(chave);
 
-    const { formInicial, valoresDoCadastro } = EVENTOS_COM_FORMULARIO[tipoEvento];
-    const doCadastro = { cpf: funcionario?.cpf, ...valoresDoCadastro?.(funcionario) };
-    const form = funcionario ? completarVazios(formInicial(), doCadastro) : formInicial();
+    const { formInicial, FONTES, preencher } = EVENTOS_COM_FORMULARIO[tipoEvento];
     setFormularios((todos) => ({
       ...todos,
-      [chave]: { form, origem: funcionario ? { estado: 'carregando' } : null },
+      [chave]: { form: formInicial(), origem: funcionario ? { estado: 'carregando' } : null },
     }));
     if (!funcionario) return;
 
+    let eventos = [];
+    let estado = 'pronto';
     try {
       const lista = await listarEventosEsocial({ clienteId, funcionarioId: funcionario.id, limit: 100 });
-      const resumo = escolherAdmissao(lista?.data || []);
-      const admissao = resumo ? await buscarEventoEsocial(resumo.id) : null;
-      alterar(chave, (atual) => ({
-        form: completarVazios(atual.form, lerVinculo(funcionario, admissao)),
-        origem: admissao
-          ? { estado: 'preenchido', em: admissao.aprovado_em || admissao.criado_em }
-          : { estado: 'sem-admissao' },
-      }));
+      const resumos = escolherFontes(lista?.data || [], FONTES);
+      eventos = await Promise.all(resumos.map((resumo) => buscarEventoEsocial(resumo.id)));
     } catch {
-      // Não impede de seguir: os campos continuam editáveis.
-      alterar(chave, (atual) => ({ ...atual, origem: { estado: 'erro' } }));
+      estado = 'erro'; // Não impede de seguir: sobra o cadastro, e os campos são editáveis.
     }
+    const valores = preencher({ funcionario, ...dadosDasFontes(eventos) });
+    alterar(chave, (atual) => ({
+      form: mesclar(formInicial(), atual.form, valores),
+      origem: { estado, eventos },
+    }));
   }
 
   const setForm = useCallback(

@@ -18,8 +18,17 @@ import {
   jornadasNaData,
 } from '../../../../lib/esocial-tabelas';
 import { Campo, CampoSelect, Fieldset, ToggleGrupo } from './campos';
+import { partesDoLocal } from './eventos/blocos';
 
 const DATA = 'dd/mm/aaaa';
+const TP_INSC_LOCAL = TP_INSC.filter((tipo) => tipo.value !== '2');
+const TP_INSC_CNPJ_CPF = TP_INSC.filter((tipo) => tipo.value === '1' || tipo.value === '2');
+
+export function Aviso({ children }) {
+  return (
+    <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-amber-200">{children}</p>
+  );
+}
 
 export function CamposEndereco({ campo, base = 'endereco' }) {
   return (
@@ -59,8 +68,8 @@ export function SecaoContato({ campo, ativo, onToggle }) {
   );
 }
 
-/** `sexo`: 'opcional' na admissão; na alteração é obrigatório no RPPS e não existe nos demais. */
-export function SecaoDependentes({ campo, dependentes, onAdicionar, onRemover, sexo = 'opcional' }) {
+/** `comSexo`: o sexo do dependente só é informado no regime próprio de previdência. */
+export function SecaoDependentes({ campo, dependentes, onAdicionar, onRemover, comSexo }) {
   return (
     <div className="rounded-lg border border-zinc-200 p-4">
       <div className="flex items-center justify-between">
@@ -95,14 +104,16 @@ export function SecaoDependentes({ campo, dependentes, onAdicionar, onRemover, s
                   <CampoSelect {...doDependente('tipo', 'Tipo')} obrigatorio opcoes={TP_DEPENDENTE} />
                   <Campo {...doDependente('nome', 'Nome')} obrigatorio />
                   <Campo {...doDependente('dataNascimento', 'Data de nascimento')} obrigatorio placeholder={DATA} />
-                  <Campo {...doDependente('cpf', 'CPF')} />
-                  {sexo ? (
-                    <CampoSelect {...doDependente('sexo', 'Sexo')} obrigatorio={sexo === 'obrigatorio'} opcoes={SEXO} />
+                  <Campo {...doDependente('cpf', 'CPF')} obrigatorio={dependente.depIRRF === 'S'} />
+                  {comSexo ? (
+                    <CampoSelect {...doDependente('sexo', 'Sexo')} obrigatorio opcoes={SEXO} />
                   ) : null}
                   <CampoSelect {...doDependente('depIRRF', 'Dependente de IRRF')} obrigatorio opcoes={SIM_NAO} />
                   <CampoSelect {...doDependente('depSF', 'Dependente de salário-família')} obrigatorio opcoes={SIM_NAO} />
                   <CampoSelect {...doDependente('incTrab', 'Incapacidade para o trabalho')} obrigatorio opcoes={SIM_NAO} />
-                  <Campo {...doDependente('descricao', 'Descrição')} />
+                  {dependente.tipo === '99' ? (
+                    <Campo {...doDependente('descricao', 'Descrição')} obrigatorio />
+                  ) : null}
                 </div>
               </div>
             );
@@ -124,13 +135,24 @@ export function CamposCeletista({ campo }) {
   );
 }
 
-export function SecaoAprendiz({ campo, tiposInscricao = TP_INSC }) {
+export function SecaoAprendiz({ campo }) {
+  const { value: aprendiz } = campo('aprendiz');
   return (
     <Fieldset titulo="Aprendiz">
       <CampoSelect {...campo('aprendiz.indAprend', 'Indicador de aprendiz')} obrigatorio opcoes={IND_APRENDIZ} />
-      <Campo {...campo('aprendiz.cnpjEntQual', 'CNPJ da entidade qualificadora')} />
-      <CampoSelect {...campo('aprendiz.tpInsc', 'Tipo de inscrição (prática)')} opcoes={tiposInscricao} />
-      <Campo {...campo('aprendiz.nrInsc', 'Número de inscrição (prática)')} />
+      {aprendiz.indAprend === '1' ? (
+        <Campo {...campo('aprendiz.cnpjEntQual', 'CNPJ da entidade qualificadora')} obrigatorio />
+      ) : null}
+      {aprendiz.indAprend === '2' ? (
+        <>
+          <CampoSelect
+            {...campo('aprendiz.tpInsc', 'Tipo de inscrição (prática)')}
+            obrigatorio
+            opcoes={TP_INSC_CNPJ_CPF}
+          />
+          <Campo {...campo('aprendiz.nrInsc', 'Número de inscrição (prática)')} obrigatorio />
+        </>
+      ) : null}
       <Campo {...campo('aprendiz.cnpjPrat', 'CNPJ do estabelecimento de prática')} />
     </Fieldset>
   );
@@ -176,23 +198,46 @@ export function SecaoDuracao({ campo, comClausula = false }) {
       />
       {duracao.tpContr !== '1' ? (
         <>
-          <Campo {...campo('duracao.dataTermino', 'Data de término')} placeholder={DATA} />
+          <Campo
+            {...campo('duracao.dataTermino', 'Data de término')}
+            obrigatorio={duracao.tpContr === '2'}
+            placeholder={DATA}
+          />
           {comClausula ? (
-            <CampoSelect {...campo('duracao.clausulaAssecuratoria', 'Cláusula assecuratória')} opcoes={SIM_NAO} />
+            <CampoSelect
+              {...campo('duracao.clausulaAssecuratoria', 'Cláusula assecuratória')}
+              obrigatorio
+              opcoes={SIM_NAO}
+            />
           ) : null}
-          <Campo {...campo('duracao.objetoDeterminante', 'Objeto determinante (contrato por obra)')} />
+          {duracao.tpContr === '3' ? (
+            <Campo
+              {...campo('duracao.objetoDeterminante', 'Objeto determinante (obra, serviço, safra...)')}
+              obrigatorio
+            />
+          ) : null}
         </>
       ) : null}
     </Fieldset>
   );
 }
 
-export function CamposLocal({ campo, tiposInscricao = TP_INSC }) {
+export function SecaoLocal({ campo, codCateg }) {
+  const partes = partesDoLocal(codCateg);
   return (
     <>
-      <CampoSelect {...campo('localTrabalho.tpInsc', 'Tipo de inscrição')} obrigatorio opcoes={tiposInscricao} />
-      <Campo {...campo('localTrabalho.nrInsc', 'Número de inscrição')} obrigatorio />
-      <Campo {...campo('localTrabalho.descricaoComplementar', 'Descrição complementar')} />
+      {partes.estabelecimento ? (
+        <Fieldset titulo="Local de trabalho">
+          <CampoSelect {...campo('localTrabalho.tpInsc', 'Tipo de inscrição')} obrigatorio opcoes={TP_INSC_LOCAL} />
+          <Campo {...campo('localTrabalho.nrInsc', 'Número de inscrição')} obrigatorio />
+          <Campo {...campo('localTrabalho.descricaoComplementar', 'Descrição complementar')} />
+        </Fieldset>
+      ) : null}
+      {partes.endereco ? (
+        <Fieldset titulo="Endereço do local de trabalho">
+          <CamposEndereco campo={campo} base="localTrabalho.endereco" />
+        </Fieldset>
+      ) : null}
     </>
   );
 }

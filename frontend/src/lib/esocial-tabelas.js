@@ -47,6 +47,22 @@ export const ESTADO_CIVIL = [
   { value: '5', label: '5 — Viúvo(a)' },
 ];
 
+// Trabalhador estrangeiro (S-2205): condIng e tmpResid. `residencia`: só com este prazo.
+export const TEMPO_RESIDENCIA = [
+  { value: '1', label: '1 — Prazo indeterminado' },
+  { value: '2', label: '2 — Prazo determinado' },
+];
+
+export const CONDICAO_INGRESSO = [
+  { value: '1', label: '1 — Refugiado', residencia: '1' },
+  { value: '2', label: '2 — Solicitante de refúgio', residencia: '2' },
+  { value: '3', label: '3 — Permanência no Brasil por reunião familiar' },
+  { value: '4', label: '4 — Beneficiado pelo acordo entre países do Mercosul' },
+  { value: '5', label: '5 — Dependente de agente diplomático ou consular', residencia: '2' },
+  { value: '6', label: '6 — Beneficiado pelo tratado entre Brasil e Portugal' },
+  { value: '7', label: '7 — Outra condição' },
+];
+
 // --- Vínculo ------------------------------------------------------------
 
 export const TP_INSC = [

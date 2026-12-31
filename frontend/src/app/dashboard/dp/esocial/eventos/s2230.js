@@ -17,6 +17,8 @@ import {
   validarVinculo,
 } from './vinculo.js';
 
+export { FONTES_DO_VINCULO as FONTES, preencherVinculo as preencher } from './vinculo.js';
+
 export const TIPO_INFORMACAO = [
   { value: 'inicio', label: 'Início do afastamento' },
   { value: 'termino', label: 'Término de um afastamento já informado' },

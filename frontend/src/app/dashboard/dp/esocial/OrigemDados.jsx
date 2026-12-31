@@ -1,17 +1,29 @@
 import { formatarData } from '../../../../lib/formatadores';
 
-// De onde vieram os dados do vínculo já preenchidos.
+const NOMES = {
+  'S-2200': 'a admissão (S-2200)',
+  'S-2205': 'a alteração cadastral (S-2205)',
+  'S-2206': 'a alteração de contrato (S-2206)',
+};
+
+function textoDaOrigem({ estado, eventos }) {
+  if (estado === 'carregando') return 'Buscando os dados deste funcionário...';
+  if (estado === 'erro') {
+    return 'Não foi possível buscar os eventos deste funcionário. Só o que está no cadastro veio preenchido.';
+  }
+  if (!eventos.length) {
+    return 'Este funcionário não tem admissão (S-2200) aprovada no sistema. Só o que está no cadastro veio preenchido.';
+  }
+  const fontes = eventos.map(
+    (e) => `${NOMES[e.tipo_evento]} aprovada em ${formatarData(e.aprovado_em || e.criado_em)}`,
+  );
+  return `Preenchido com ${new Intl.ListFormat('pt-BR').format(fontes)}. Confira: o que mudou fora do sistema não aparece aqui.`;
+}
+
+// De onde vieram os dados já preenchidos.
 export default function OrigemDados({ origem }) {
   if (!origem) return null;
-
-  const textos = {
-    carregando: 'Buscando os dados da admissão deste funcionário...',
-    preenchido: `Vínculo preenchido com a admissão (S-2200) aprovada em ${formatarData(origem.em)}. Confira: o que mudou depois dela não aparece aqui.`,
-    'sem-admissao':
-      'Este funcionário não tem admissão (S-2200) aprovada no sistema. Preencha os dados do vínculo.',
-    erro: 'Não foi possível buscar a admissão deste funcionário. Preencha os dados do vínculo.',
-  };
-  const alerta = origem.estado === 'sem-admissao' || origem.estado === 'erro';
+  const alerta = origem.estado === 'erro' || (origem.estado === 'pronto' && !origem.eventos.length);
 
   return (
     <p
@@ -20,7 +32,7 @@ export default function OrigemDados({ origem }) {
         alerta ? 'bg-amber-50 text-amber-800 ring-amber-200' : 'bg-sky-50 text-sky-900 ring-sky-200'
       }`}
     >
-      {textos[origem.estado]}
+      {textoDaOrigem(origem)}
     </p>
   );
 }

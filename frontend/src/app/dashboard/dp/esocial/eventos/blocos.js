@@ -1,9 +1,14 @@
 // Dados pessoais e de contrato, iguais na admissão (S-2200) e nas alterações (S-2205 e
 // S-2206): rótulos, validação e payload. Sem React.
 import {
+  CONDICAO_INGRESSO,
   MES_DATA_BASE,
+  dataParaIso,
   errosDaJornada,
+  hojeIso,
   parseValorMonetario,
+  soDigitos,
+  validarCnpj,
   validarCpf,
   validarDataCivil,
 } from '../../../../../lib/esocial-tabelas.js';
@@ -31,6 +36,17 @@ const ROTULOS = {
   'endereco.cep': 'Endereço — CEP',
   'endereco.codMunicipio': 'Endereço — código do município',
   'endereco.uf': 'Endereço — UF',
+  imigrante: 'Estrangeiro — condição de ingresso',
+  'imigrante.condicaoIngresso': 'Estrangeiro — condição de ingresso',
+  'imigrante.tempoResidencia': 'Estrangeiro — tempo de residência',
+  'deficiencia.fisica': 'Deficiência — física',
+  'deficiencia.visual': 'Deficiência — visual',
+  'deficiencia.auditiva': 'Deficiência — auditiva',
+  'deficiencia.mental': 'Deficiência — mental',
+  'deficiencia.intelectual': 'Deficiência — intelectual',
+  'deficiencia.reabilitado': 'Deficiência — reabilitado ou readaptado',
+  'deficiencia.cota': 'Deficiência — conta para a cota',
+  'deficiencia.observacao': 'Deficiência — observação',
   'contato.telefone': 'Contato — telefone',
   'contato.email': 'Contato — e-mail',
 
@@ -88,6 +104,9 @@ const ROTULOS = {
   'horContratual.horarioNoturno': 'Horário — trabalho noturno',
   'horContratual.descricaoJornada': 'Horário — descrição da jornada',
   observacoesContrato: 'Observações do contrato',
+  acumulavel: 'Cargo acumulável',
+  justificativaProrrogacao: 'Temporário — justificativa da prorrogação',
+  alvaraJudicial: 'Alvará judicial — número do processo',
   'afastamento.dataInicio': 'Afastamento — data de início',
   'afastamento.codMotivo': 'Afastamento — motivo',
   'desligamento.data': 'Desligamento — data',
@@ -108,8 +127,12 @@ const ROTULOS_DEPENDENTE = {
 
 /** Rótulo de um caminho do formulário, usado na lista de pendências e nos erros do 422. */
 export function rotuloDoBloco(caminho) {
-  const [, indice, campo] = /^dependentes\.(\d+)\.(\w+)$/.exec(caminho) || [];
-  if (campo) return `Dependente ${Number(indice) + 1} — ${ROTULOS_DEPENDENTE[campo]}`;
+  // O 422 do gerador não diz qual dependente: vem como "dependentes[]".
+  const [, indice, campo] = /^dependentes(?:\.(\d+)|\[\])\.(\w+)$/.exec(caminho) || [];
+  if (campo) {
+    const numero = indice === undefined ? '' : ` ${Number(indice) + 1}`;
+    return `Dependente${numero} — ${ROTULOS_DEPENDENTE[campo] ?? campo}`;
+  }
   const local = /^localTrabalho\.(endereco\..+)$/.exec(caminho)?.[1];
   if (local) return ROTULOS[local].replace('Endereço', 'Endereço do local de trabalho');
   return ROTULOS[caminho];
@@ -139,11 +162,16 @@ export function criarRegras(erro) {
 
 // --- Dados pessoais -----------------------------------------------------
 
-export function validarPessoais(f, erro) {
+/** `data`: a de admissão ou de alteração, em ISO. */
+export function validarPessoais(f, erro, { data }) {
   const { exigir } = criarRegras(erro);
-  exigir('nome', f.nome);
+  exigir('nome', f.nome.trim());
+  if (f.nome.trim().length > 70) erro('nome', 'Máximo de 70 caracteres.');
   exigir('sexo', f.sexo);
   exigir('racaCor', f.racaCor);
+  if (f.racaCor === '6' && data >= '2024-04-22') {
+    erro('racaCor', 'O eSocial não aceita "não informado" desde 22/04/2024.');
+  }
   exigir('grauInstr', f.grauInstr);
 }
 
@@ -159,42 +187,78 @@ export function validarEndereco(e, erro, base = 'endereco') {
 }
 
 export function validarContato(contato, erro) {
+  const telefone = soDigitos(contato.telefone);
+  if (contato.telefone && (telefone.length < 10 || telefone.length > 13)) {
+    erro('contato.telefone', 'Informe o DDD e o número (de 10 a 13 dígitos).');
+  }
   if (contato.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contato.email)) {
     erro('contato.email', 'E-mail inválido.');
   }
 }
 
-export function validarDependentes(dependentes, erro) {
+/** O sexo do dependente só existe no regime próprio (`tpRegPrev` 2). */
+export function validarDependentes(dependentes, erro, { tpRegPrev, sexoObrigatorio = true }) {
+  const cpfs = dependentes.map((dep) => soDigitos(dep.cpf));
   dependentes.forEach((dep, indice) => {
     const base = `dependentes.${indice}`;
     const { exigir, data } = criarRegras(erro);
     exigir(`${base}.tipo`, dep.tipo);
     exigir(`${base}.nome`, dep.nome);
     data(`${base}.dataNascimento`, dep.dataNascimento);
+    if (dataParaIso(dep.dataNascimento) > hojeIso()) {
+      erro(`${base}.dataNascimento`, 'Não pode ser no futuro.');
+    }
     if (dep.cpf && !validarCpf(dep.cpf)) erro(`${base}.cpf`, 'CPF inválido.');
+    if (!dep.cpf && dep.depIRRF === 'S') erro(`${base}.cpf`, 'Obrigatório para dependente de IRRF.');
+    if (dep.cpf && cpfs.indexOf(cpfs[indice]) !== indice) {
+      erro(`${base}.cpf`, 'Este CPF já está em outro dependente.');
+    }
+    if (tpRegPrev === '2' && sexoObrigatorio) exigir(`${base}.sexo`, dep.sexo);
     exigir(`${base}.depIRRF`, dep.depIRRF);
     exigir(`${base}.depSF`, dep.depSF);
     exigir(`${base}.incTrab`, dep.incTrab);
+    if (dep.tipo === '99') exigir(`${base}.descricao`, dep.descricao);
   });
 }
 
-export function montarDependentes(dependentes) {
-  const preenchidos = dependentes.map((dep) => limparVazios(dep)).filter(Boolean);
+export function montarDependentes(dependentes, { tpRegPrev }) {
+  const preenchidos = dependentes
+    .map((dep) =>
+      limparVazios({
+        ...dep,
+        sexo: tpRegPrev === '2' ? dep.sexo : '',
+        descricao: dep.tipo === '99' ? dep.descricao : '',
+      }),
+    )
+    .filter(Boolean);
   return preenchidos.length ? preenchidos : undefined;
+}
+
+export function validarImigrante({ condicaoIngresso, tempoResidencia }, erro) {
+  const { exigir } = criarRegras(erro);
+  exigir('imigrante.condicaoIngresso', condicaoIngresso);
+  const condicao = CONDICAO_INGRESSO.find((c) => c.value === condicaoIngresso);
+  if (tempoResidencia && condicao?.residencia && condicao.residencia !== tempoResidencia) {
+    erro('imigrante.tempoResidencia', 'Não combina com a condição de ingresso.');
+  }
 }
 
 // --- Contrato -----------------------------------------------------------
 
+function validarCbo(caminho, cbo, erro) {
+  if (soDigitos(cbo).length !== 6) erro(caminho, 'O CBO tem 6 dígitos.');
+}
+
 export function validarCargo(cargo, erro) {
   const { exigir } = criarRegras(erro);
   exigir('cargo.nome', cargo.nome);
-  exigir('cargo.cbo', cargo.cbo);
+  validarCbo('cargo.cbo', cargo.cbo, erro);
 }
 
 export function validarFuncao(funcao, erro) {
   const { exigir } = criarRegras(erro);
   exigir('funcao.nome', funcao.nome);
-  exigir('funcao.cbo', funcao.cbo);
+  validarCbo('funcao.cbo', funcao.cbo, erro);
 }
 
 export function validarRemuneracao(r, erro) {
@@ -226,10 +290,47 @@ export function validarDuracao(d, erro, { comClausula = false } = {}) {
   }
 }
 
-export function validarLocal(local, erro) {
-  const { exigir } = criarRegras(erro);
-  exigir('localTrabalho.tpInsc', local.tpInsc);
-  exigir('localTrabalho.nrInsc', local.nrInsc);
+/** O que não vale para o tipo de contrato escolhido não vai no payload. */
+export function montarDuracao({ clausulaAssecuratoria, ...d }, { comClausula = false } = {}) {
+  if (d.tpContr === '1') return { tpContr: '1' };
+  return limparVazios({
+    ...d,
+    objetoDeterminante: d.tpContr === '3' ? d.objetoDeterminante : '',
+    clausulaAssecuratoria: comClausula ? clausulaAssecuratoria : '',
+  });
+}
+
+/** Doméstico (104) informa só o endereço; temporário (106), o estabelecimento e o endereço. */
+export function partesDoLocal(codCateg) {
+  return {
+    estabelecimento: codCateg !== '104',
+    endereco: codCateg === '104' || codCateg === '106',
+  };
+}
+
+const DIGITOS_LOCAL = { 1: 14, 3: 12, 4: 12 };
+
+export function validarLocal(local, erro, { codCateg }) {
+  const partes = partesDoLocal(codCateg);
+  if (partes.estabelecimento) {
+    const { exigir } = criarRegras(erro);
+    exigir('localTrabalho.tpInsc', local.tpInsc);
+    exigir('localTrabalho.nrInsc', local.nrInsc);
+    const digitos = DIGITOS_LOCAL[local.tpInsc];
+    if (!digitos) erro('localTrabalho.tpInsc', 'Escolha CNPJ, CAEPF ou CNO.');
+    else if (soDigitos(local.nrInsc).length !== digitos) {
+      erro('localTrabalho.nrInsc', `Informe ${digitos} dígitos.`);
+    }
+  }
+  if (partes.endereco) validarEndereco(local.endereco, erro, 'localTrabalho.endereco');
+}
+
+export function montarLocal({ endereco, ...estabelecimento }, { codCateg }) {
+  const partes = partesDoLocal(codCateg);
+  return limparVazios({
+    ...(partes.estabelecimento ? estabelecimento : {}),
+    endereco: partes.endereco ? limparVazios(endereco) : undefined,
+  });
 }
 
 /** `data`: a de admissão ou de alteração, em ISO, que define as jornadas aceitas. */
@@ -242,6 +343,9 @@ export function validarHorario(h, erro, { codCateg, data }) {
   if (codCateg !== '111') {
     exigir('horContratual.qtdHrsSem', h.qtdHrsSem);
     exigir('horContratual.horarioNoturno', h.horarioNoturno);
+  }
+  if (h.qtdHrsSem && !(/^\d{1,2}([.,]\d{1,2})?$/.test(h.qtdHrsSem) && horasEmNumero(h) > 0)) {
+    erro('horContratual.qtdHrsSem', 'Informe as horas em número (ex.: 44 ou 37,5).');
   }
   if (h.tmpParc === '1' && codCateg !== '104') {
     erro(
@@ -259,16 +363,52 @@ export function validarHorario(h, erro, { codCateg, data }) {
   }
 }
 
-export function validarCeletista(a, erro) {
+const horasEmNumero = (h) => Number(h.qtdHrsSem.replace(',', '.'));
+
+export function montarHorario(h) {
+  return limparVazios({ ...h, qtdHrsSem: h.qtdHrsSem.replace(',', '.') });
+}
+
+// Categorias que só aceitam uma natureza da atividade: doméstico (104), urbana; trabalhador rural (102), rural.
+const NATUREZA_DA_CATEGORIA = { 104: '1', 102: '2' };
+
+export function validarCeletista(a, erro, { codCateg }) {
   const { exigir } = criarRegras(erro);
-  if (!/^\d{14}$/.test(String(a.cnpjSindCategProf || '').replace(/\D/g, ''))) {
+  if (soDigitos(a.cnpjSindCategProf).length !== 14) {
     erro('cnpjSindCategProf', 'Informe o CNPJ do sindicato com 14 dígitos.');
   }
   exigir('tpRegJor', a.tpRegJor);
   exigir('natAtividade', a.natAtividade);
+  const natureza = NATUREZA_DA_CATEGORIA[codCateg];
+  if (natureza && a.natAtividade && a.natAtividade !== natureza) {
+    erro('natAtividade', `A categoria ${codCateg} só aceita trabalho ${natureza === '1' ? 'urbano' : 'rural'}.`);
+  }
   if (a.dtBase && !MES_DATA_BASE.some((mes) => mes.value === String(a.dtBase))) {
     erro('dtBase', 'Escolha o mês.');
   }
+}
+
+export function validarAprendiz(ap, erro) {
+  const { exigir } = criarRegras(erro);
+  exigir('aprendiz.indAprend', ap.indAprend);
+  if (ap.indAprend === '1' && !validarCnpj(ap.cnpjEntQual)) {
+    erro('aprendiz.cnpjEntQual', 'Informe um CNPJ válido.');
+  }
+  if (ap.indAprend === '2') {
+    exigir('aprendiz.tpInsc', ap.tpInsc);
+    const valido = ap.tpInsc === '2' ? validarCpf : validarCnpj;
+    if (!valido(ap.nrInsc)) erro('aprendiz.nrInsc', 'Número inválido para o tipo de inscrição.');
+  }
+  if (ap.cnpjPrat && !validarCnpj(ap.cnpjPrat)) erro('aprendiz.cnpjPrat', 'CNPJ inválido.');
+}
+
+/** Contratação direta (1) leva a entidade qualificadora; indireta (2), o estabelecimento. */
+export function montarAprendiz({ indAprend, cnpjEntQual, tpInsc, nrInsc, cnpjPrat }) {
+  return limparVazios({
+    indAprend,
+    cnpjPrat,
+    ...(indAprend === '1' ? { cnpjEntQual } : { tpInsc, nrInsc }),
+  });
 }
 
 /** Uma observação por linha. */

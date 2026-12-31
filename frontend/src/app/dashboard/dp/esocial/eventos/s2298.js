@@ -6,9 +6,12 @@ import {
   ROTULOS_VINCULO,
   VINCULO_INICIAL,
   montarVinculo,
+  preencherVinculo,
   validarData,
   validarVinculo,
 } from './vinculo.js';
+
+export { FONTES_DO_VINCULO as FONTES } from './vinculo.js';
 
 export const ROTULOS = {
   ...ROTULOS_VINCULO,
@@ -48,8 +51,11 @@ export function formInicial() {
   };
 }
 
-export function valoresDoCadastro(funcionario) {
-  return { dataDesligamento: dataParaCampo(funcionario?.data_desligamento) };
+export function preencher(fontes) {
+  return {
+    ...preencherVinculo(fontes),
+    dataDesligamento: dataParaCampo(fontes.funcionario?.data_desligamento),
+  };
 }
 
 export function montarPayload(form) {
