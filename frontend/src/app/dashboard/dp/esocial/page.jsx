@@ -72,10 +72,11 @@ export default function EsocialPage() {
 
   const metaEvento = CATALOGO_ESOCIAL[tipoEvento];
   const exigeFuncionario = Boolean(metaEvento?.requerFuncionario);
+  const usaFuncionario = exigeFuncionario || Boolean(metaEvento?.funcionarioOpcional);
   const geradorDisponivel = Boolean(metaEvento?.geradorDisponivel);
 
   const definicao = EVENTOS_COM_FORMULARIO[tipoEvento];
-  const chaveFormulario = `${tipoEvento}|${exigeFuncionario ? funcionarioId : ''}`;
+  const chaveFormulario = `${tipoEvento}|${usaFuncionario ? funcionarioId : ''}`;
   const { form, origem } = formularios[chaveFormulario] || {};
   const tentouRevisar = chaveRevisada === chaveFormulario;
   const errosValidacao = useMemo(
@@ -130,10 +131,10 @@ export default function EsocialPage() {
     carregarHistorico();
   }, [carregarHistorico]);
 
-  // Funcionários só são necessários para eventos que exigem (S-2200 não exige).
+  // A admissão (S-2200) não parte de um funcionário cadastrado.
   useEffect(() => {
     setErroFuncionarios('');
-    if (!clienteIdEfetivo || !exigeFuncionario || !podeGerir) {
+    if (!clienteIdEfetivo || !usaFuncionario || !podeGerir) {
       setFuncionarios([]);
       return;
     }
@@ -158,7 +159,7 @@ export default function EsocialPage() {
       ativo = false;
       setIsLoadingFuncionarios(false);
     };
-  }, [clienteIdEfetivo, exigeFuncionario, podeGerir]);
+  }, [clienteIdEfetivo, usaFuncionario, podeGerir]);
 
   // -- navegação do wizard --------------------------------------------
   function irParaFormulario() {
@@ -167,7 +168,7 @@ export default function EsocialPage() {
       chave: chaveFormulario,
       tipoEvento,
       clienteId: clienteIdEfetivo,
-      funcionario: exigeFuncionario ? funcionarios.find((f) => f.id === funcionarioId) : null,
+      funcionario: usaFuncionario ? funcionarios.find((f) => f.id === funcionarioId) : null,
     });
     setPasso(2);
   }
@@ -180,7 +181,7 @@ export default function EsocialPage() {
     try {
       const rascunho = await criarEventoEsocial({
         clienteId: clienteIdEfetivo,
-        funcionarioId: exigeFuncionario ? funcionarioId || undefined : undefined,
+        funcionarioId: usaFuncionario ? funcionarioId || undefined : undefined,
         tipoEvento,
         dadosFormulario: definicao.montarPayload(form),
       });
@@ -397,6 +398,7 @@ export default function EsocialPage() {
             <PassoSelecionarEvento
               tipoEvento={tipoEvento}
               onSelecionar={setTipoEvento}
+              usaFuncionario={usaFuncionario}
               exigeFuncionario={exigeFuncionario}
               geradorDisponivel={geradorDisponivel}
               funcionarios={funcionarios}

@@ -4,6 +4,7 @@ import {
   MOTIVOS_AFASTAMENTO,
   dataParaCampo,
   hojeIso,
+  motivoServe,
   soDigitos,
   validarCnpj,
 } from '../../../../../lib/esocial-tabelas.js';
@@ -11,6 +12,7 @@ import { limparVazios } from './limpar-vazios.js';
 import {
   ROTULOS_VINCULO,
   VINCULO_INICIAL,
+  ehDoEmpregador,
   montarVinculo,
   regimeDaCategoria,
   validarData,
@@ -80,11 +82,6 @@ export function formInicial() {
     remuneradoPeloCargo: '',
     observacao: '',
   };
-}
-
-function motivoServe(motivo, codCateg) {
-  if (!motivo.categorias || !codCateg) return true;
-  return motivo.categorias.split(' ').some((c) => c === codCateg || c === `${codCateg[0]}XX`);
 }
 
 /** Motivos que a categoria aceita, mais o já escolhido (para o erro dele continuar visível). */
@@ -221,8 +218,7 @@ function validarCnpjDeTerceiro(cnpj, form, erro) {
     erro('cnpjSindicato', cnpj ? 'CNPJ inválido.' : 'Obrigatório.');
     return;
   }
-  const raizEmpregador = soDigitos(form.nrInsc).slice(0, 8);
-  if (form.tpInsc === '1' && raizEmpregador.length === 8 && soDigitos(cnpj).startsWith(raizEmpregador)) {
+  if (ehDoEmpregador(cnpj, '1', form)) {
     erro('cnpjSindicato', 'Não pode ser o CNPJ do próprio empregador.');
   }
 }

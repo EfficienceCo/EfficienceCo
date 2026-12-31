@@ -9,6 +9,7 @@ function rotuloFuncionario({ nome, cpf, id, data_desligamento: desligadoEm }) {
 export default function PassoSelecionarEvento({
   tipoEvento,
   onSelecionar,
+  usaFuncionario,
   exigeFuncionario,
   geradorDisponivel,
   funcionarios,
@@ -18,8 +19,13 @@ export default function PassoSelecionarEvento({
   erroFuncionarios,
   onAvancar,
 }) {
+  // O escolhido pode ter ficado de outro evento: só vale se estiver na lista carregada.
+  const escolhido = funcionarios.some((f) => f.id === funcionarioId);
+  const semEscolha = exigeFuncionario
+    ? 'Selecione um funcionário'
+    : 'Trabalhador sem cadastro de funcionário (ex.: autônomo)';
   const podeAvancar =
-    geradorDisponivel && (!exigeFuncionario || funcionarios.some((f) => f.id === funcionarioId));
+    geradorDisponivel && (!usaFuncionario || escolhido || (!exigeFuncionario && !funcionarioId));
 
   return (
     <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
@@ -65,11 +71,11 @@ export default function PassoSelecionarEvento({
         </p>
       ) : null}
 
-      {exigeFuncionario ? (
+      {usaFuncionario ? (
         <div className="mt-4 max-w-md">
           <label className="space-y-1.5">
             <span className="block text-xs font-medium text-zinc-700">
-              Funcionário <span className="text-rose-500">*</span>
+              Funcionário {exigeFuncionario ? <span className="text-rose-500">*</span> : null}
             </span>
             <select
               value={funcionarioId}
@@ -77,7 +83,7 @@ export default function PassoSelecionarEvento({
               className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200"
             >
               <option value="">
-                {isLoadingFuncionarios ? 'Carregando funcionários...' : 'Selecione um funcionário'}
+                {isLoadingFuncionarios ? 'Carregando funcionários...' : semEscolha}
               </option>
               {funcionarios.map((funcionario) => (
                 <option key={funcionario.id} value={funcionario.id}>
@@ -89,7 +95,7 @@ export default function PassoSelecionarEvento({
           {erroFuncionarios ? (
             <p className="mt-2 text-xs text-amber-700">{erroFuncionarios}</p>
           ) : null}
-          {!erroFuncionarios && !isLoadingFuncionarios && funcionarios.length === 0 ? (
+          {exigeFuncionario && !erroFuncionarios && !isLoadingFuncionarios && funcionarios.length === 0 ? (
             <p className="mt-2 text-xs text-zinc-600">
               Nenhum funcionário cadastrado para este cliente. Aprovar uma admissão (S-2200) cria o
               cadastro.

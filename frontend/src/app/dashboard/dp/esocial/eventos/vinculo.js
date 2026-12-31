@@ -13,6 +13,7 @@ export const ROTULOS_VINCULO = {
   cpf: 'CPF do funcionário',
   matricula: 'Matrícula',
   codCateg: 'Categoria do trabalhador',
+  tpRegPrev: 'Regime previdenciário',
 };
 
 export const VINCULO_INICIAL = { tpInsc: '1', nrInsc: '', cpf: '', matricula: '', codCateg: '' };
@@ -71,4 +72,22 @@ export function validarData(valor, campo, erro, { obrigatoria = true } = {}) {
   const iso = dataParaIso(valor);
   if (!iso) erro(campo, 'Data inválida. Use dd/mm/aaaa.');
   return iso;
+}
+
+export function validarRegimePrevidenciario({ codCateg, tpRegPrev }, erro) {
+  if (!tpRegPrev) erro('tpRegPrev', 'Escolha o regime.');
+  else if (codCateg === '104' && tpRegPrev !== '1') {
+    erro('tpRegPrev', 'Empregado doméstico é sempre do Regime Geral (1).');
+  } else if (regimeDaCategoria(codCateg) === '1' && codCateg && ['2', '4'].includes(tpRegPrev)) {
+    erro('tpRegPrev', `A categoria ${codCateg} não aceita este regime.`);
+  }
+}
+
+/** Mesma raiz de CNPJ (`tpInsc` 1) ou mesmo CPF (2) do empregador do formulário. */
+export function ehDoEmpregador(numero, tpInsc, form) {
+  if (tpInsc !== form.tpInsc) return false;
+  const [outro, empregador] = [numero, form.nrInsc].map(soDigitos);
+  return tpInsc === '1'
+    ? empregador.length >= 8 && outro.slice(0, 8) === empregador.slice(0, 8)
+    : outro === empregador;
 }

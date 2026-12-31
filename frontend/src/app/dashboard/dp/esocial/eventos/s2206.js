@@ -28,6 +28,7 @@ import {
   preencherVinculo,
   regimeDaCategoria,
   validarData,
+  validarRegimePrevidenciario,
   validarVinculo,
 } from './vinculo.js';
 
@@ -204,15 +205,6 @@ export function validarFormulario(form) {
     erro('alvaraJudicial', 'O número do processo tem 20 dígitos.');
   }
   return erros;
-}
-
-function validarRegimePrevidenciario({ codCateg, tpRegPrev }, erro) {
-  if (!tpRegPrev) erro('tpRegPrev', 'Escolha o regime.');
-  else if (codCateg === '104' && tpRegPrev !== '1') {
-    erro('tpRegPrev', 'Empregado doméstico é sempre do Regime Geral (1).');
-  } else if (regimeDaCategoria(codCateg) === '1' && codCateg && ['2', '4'].includes(tpRegPrev)) {
-    erro('tpRegPrev', `A categoria ${codCateg} não aceita este regime.`);
-  }
 }
 
 /** Devolve a data da alteração em ISO. */

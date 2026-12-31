@@ -5,6 +5,7 @@ import {
   CATEGORIAS_S2200,
   dataParaIso,
   soDigitos,
+  validarCnpj,
   validarCpf,
 } from '../../../../../lib/esocial-tabelas.js';
 import {
@@ -31,6 +32,7 @@ import {
   validarRemuneracao,
 } from './blocos.js';
 import { limparVazios } from './limpar-vazios.js';
+import { ehDoEmpregador } from './vinculo.js';
 
 // Skeleton do formulário — o shape aninhado é o que gerarXmlS2200(funcionario,
 // dadosAdmissao) espera (ver JSDoc em backend/src/utils/esocial-xml.util.js).
@@ -69,6 +71,12 @@ export function formInicial() {
       cnpjSindCategProf: '',
       fgts: { dataOpcao: '' },
       aprendiz: { indAprend: '', cnpjEntQual: '', tpInsc: '', nrInsc: '', cnpjPrat: '' },
+      trabalhadorTemporario: {
+        hipoteseLegal: '',
+        justificativa: '',
+        estabelecimentoVinculo: { tpInsc: '1', nrInsc: '' },
+        trabalhadoresSubstituidos: '',
+      },
       // estatutário
       estatutario: {
         tpProv: '',
@@ -97,12 +105,26 @@ export function formInicial() {
     },
     // toggles de grupos opcionais (não vão no payload)
     incluiFuncao: false,
-    incluiAprendiz: false,
     incluiFgts: false,
     incluiContato: false,
     incluiAfastamento: false,
     incluiDesligamento: false,
   };
+}
+
+// Um CPF por linha, ou separados por vírgula.
+const listarCpfs = (texto) => texto.split(/[\n,;]+/).map(soDigitos).filter(Boolean);
+
+function montarTemporario({ hipoteseLegal, justificativa, estabelecimentoVinculo, trabalhadoresSubstituidos }) {
+  return limparVazios({
+    hipoteseLegal,
+    justificativa: justificativa.trim(),
+    estabelecimentoVinculo: {
+      tpInsc: estabelecimentoVinculo.tpInsc,
+      nrInsc: soDigitos(estabelecimentoVinculo.nrInsc),
+    },
+    trabalhadoresSubstituidos: hipoteseLegal === '1' ? listarCpfs(trabalhadoresSubstituidos) : undefined,
+  });
 }
 
 // Constrói { funcionario, dadosAdmissao } removendo os grupos opcionais que o
@@ -185,10 +207,8 @@ export function montarPayload(form) {
     if (form.incluiFgts && a.fgts.dataOpcao) {
       dadosAdmissao.fgts = { dataOpcao: a.fgts.dataOpcao };
     }
-    if (form.incluiAprendiz) {
-      const aprendiz = montarAprendiz(a.aprendiz);
-      if (aprendiz) dadosAdmissao.aprendiz = aprendiz;
-    }
+    if (a.codCateg === '103' && a.aprendiz.indAprend) dadosAdmissao.aprendiz = montarAprendiz(a.aprendiz);
+    if (a.codCateg === '106') dadosAdmissao.trabalhadorTemporario = montarTemporario(a.trabalhadorTemporario);
   }
 
   if (form.incluiAfastamento) {
@@ -282,7 +302,11 @@ export function validarFormulario(form) {
   }
 
   if (form.incluiFuncao) validarFuncao(a.funcao, erro);
-  if (form.incluiAprendiz && !estatutaria) validarAprendiz(a.aprendiz, erro);
+  // Os dados do aprendiz passaram a ser obrigatórios nas admissões desta data em diante.
+  if (a.codCateg === '103' && (a.aprendiz.indAprend || !(dataAdmissao < '2024-01-22'))) {
+    validarAprendiz(a.aprendiz, erro);
+  }
+  if (a.codCateg === '106') validarTemporario(form, erro, { dataAdmissao });
   if (form.incluiFgts && !estatutaria) {
     data('fgts.dataOpcao', a.fgts.dataOpcao, { obrigatoria: false });
   }
@@ -296,6 +320,36 @@ export function validarFormulario(form) {
   }
 
   return erros;
+}
+
+function validarTemporario({ funcionario, dadosAdmissao }, erro, { dataAdmissao }) {
+  const { empregador, trabalhadorTemporario: t } = dadosAdmissao;
+  const { tpInsc, nrInsc } = t.estabelecimentoVinculo;
+  const { exigir } = criarRegras(erro);
+  exigir('trabalhadorTemporario.hipoteseLegal', t.hipoteseLegal);
+  exigir('trabalhadorTemporario.justificativa', t.justificativa.trim());
+  if (t.justificativa.trim().length > 999) {
+    erro('trabalhadorTemporario.justificativa', 'Máximo de 999 caracteres.');
+  }
+
+  const caminhoTomador = 'trabalhadorTemporario.estabelecimentoVinculo.nrInsc';
+  exigir('trabalhadorTemporario.estabelecimentoVinculo.tpInsc', tpInsc);
+  const valido = tpInsc === '2' ? validarCpf : validarCnpj;
+  if (!valido(nrInsc)) erro(caminhoTomador, 'Número inválido para o tipo de inscrição.');
+  else if (dataAdmissao >= '2024-04-22') {
+    if (ehDoEmpregador(nrInsc, tpInsc, empregador)) erro(caminhoTomador, 'Não pode ser o próprio empregador.');
+    if (tpInsc === '2' && soDigitos(nrInsc) === soDigitos(funcionario.cpf)) {
+      erro(caminhoTomador, 'Não pode ser o próprio trabalhador.');
+    }
+  }
+
+  if (t.hipoteseLegal === '1') {
+    const cpfs = listarCpfs(t.trabalhadoresSubstituidos);
+    const caminho = 'trabalhadorTemporario.trabalhadoresSubstituidos';
+    if (!cpfs.length) erro(caminho, 'Informe pelo menos um CPF.');
+    const invalido = cpfs.find((cpf) => !validarCpf(cpf));
+    if (invalido) erro(caminho, `CPF inválido: ${invalido}.`);
+  }
 }
 
 // Nome do campo no 422 do gerador → rótulo da tela.

@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { CATALOGO_ESOCIAL } from "../src/utils/esocial-catalogo.util.js";
+import { CATALOGO_ESOCIAL as CATALOGO_DA_TELA } from "../../frontend/src/lib/esocial-catalogo.js";
 import {
   EVENTOS,
   eventoSuportado,
@@ -63,9 +64,16 @@ describe("CATALOGO_ESOCIAL — códigos válidos", () => {
 
 describe("CATALOGO_ESOCIAL — geradorDisponivel (via registro EVENTOS)", () => {
   // Só códigos presentes em EVENTOS têm gerador de XML: S-2200 (#375),
-  // S-2299 e S-1200 (#648), S-2230, S-2205, S-2206 e S-2298 (#798). A flag `geradorDisponivel` do front só liga
-  // quando o wizard ganha o formulário do evento — hoje só o S-2200.
+  // S-2299 e S-1200 (#648), S-2230, S-2205, S-2206 e S-2298 (#798). A tela tem formulário para todos (#818).
   const COM_GERADOR = new Set(["S-2200", "S-2205", "S-2206", "S-2230", "S-2298", "S-2299", "S-1200"]);
+  it("a tela oferece os mesmos eventos que o backend sabe gerar, com a mesma exigência de funcionário", () => {
+    assert.deepEqual(Object.keys(CATALOGO_DA_TELA).sort(), Object.keys(CATALOGO_ESOCIAL).sort());
+    for (const [codigo, { geradorDisponivel, requerFuncionario }] of Object.entries(CATALOGO_DA_TELA)) {
+      assert.equal(geradorDisponivel, eventoSuportado(codigo), codigo);
+      assert.equal(requerFuncionario, CATALOGO_ESOCIAL[codigo].requerFuncionario, codigo);
+    }
+  });
+
   it("só S-2200, S-2205, S-2206, S-2230, S-2298, S-2299 e S-1200 têm gerador disponível", () => {
     for (const codigo of Object.keys(CATALOGO_ESOCIAL)) {
       const disponivel = eventoSuportado(codigo);

@@ -21,8 +21,8 @@ import { Campo, CampoSelect, Fieldset, ToggleGrupo } from './campos';
 import { partesDoLocal } from './eventos/blocos';
 
 const DATA = 'dd/mm/aaaa';
-const TP_INSC_LOCAL = TP_INSC.filter((tipo) => tipo.value !== '2');
-const TP_INSC_CNPJ_CPF = TP_INSC.filter((tipo) => tipo.value === '1' || tipo.value === '2');
+export const TP_INSC_LOCAL = TP_INSC.filter((tipo) => tipo.value !== '2');
+export const TP_INSC_CNPJ_CPF = TP_INSC.filter((tipo) => tipo.value === '1' || tipo.value === '2');
 
 export function Aviso({ children }) {
   return (
@@ -261,12 +261,12 @@ export function SecaoHorario({ campo, codCateg, data, descricao, obrigatorio = t
   );
 }
 
-export function SecaoObservacoes({ campo }) {
-  const { value, onChange } = campo('observacoesContrato');
+export function SecaoObservacoes({ campo, caminho = 'observacoesContrato' }) {
+  const { label, value, onChange, erro, mostrarErro } = campo(caminho);
   return (
     <div className="rounded-lg border border-zinc-200 p-4">
       <label className="space-y-1.5">
-        <span className="block text-sm font-semibold text-zinc-800">Observações do contrato</span>
+        <span className="block text-sm font-semibold text-zinc-800">{label}</span>
         <span className="block text-xs text-zinc-500">Uma observação por linha.</span>
         <textarea
           rows={3}
@@ -275,6 +275,7 @@ export function SecaoObservacoes({ campo }) {
           className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200"
         />
       </label>
+      {mostrarErro && erro ? <p className="mt-1 text-xs text-rose-700">{erro}</p> : null}
     </div>
   );
 }

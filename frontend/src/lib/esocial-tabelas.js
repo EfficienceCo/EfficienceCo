@@ -349,37 +349,122 @@ export const MOTIVOS_DESLIGAMENTO = [
   { value: '08', label: '08 — Rescisão por interesse do(a) empregado(a) (arts. 394 e 483, § 1º, da CLT)' },
   { value: '09', label: '09 — Rescisão por opção do empregado, por falecimento do empregador individual ou doméstico' },
   { value: '10', label: '10 — Falecimento do empregado' },
-  { value: '11', label: '11 — Transferência para empresa do mesmo grupo, sem rescisão' },
-  { value: '12', label: '12 — Transferência entre empresa consorciada e consórcio, sem rescisão' },
-  { value: '13', label: '13 — Transferência por sucessão (fusão, cisão ou incorporação), sem rescisão' },
-  { value: '16', label: '16 — Nulidade do contrato, mantido o direito ao salário' },
+  { value: '11', label: '11 — Transferência para empresa do mesmo grupo, sem rescisão', exceto: '104' },
+  { value: '12', label: '12 — Transferência entre empresa consorciada e consórcio, sem rescisão', exceto: '104' },
+  { value: '13', label: '13 — Transferência por sucessão (fusão, cisão ou incorporação), sem rescisão', exceto: '104' },
+  { value: '16', label: '16 — Nulidade do contrato, mantido o direito ao salário', exceto: '104' },
   { value: '17', label: '17 — Rescisão indireta' },
-  { value: '21', label: '21 — Reforma militar' },
-  { value: '22', label: '22 — Reserva militar' },
-  { value: '23', label: '23 — Exoneração' },
-  { value: '24', label: '24 — Demissão (servidor público)' },
-  { value: '25', label: '25 — Vacância de cargo efetivo' },
-  { value: '26', label: '26 — Rescisão por paralisação da empresa determinada por autoridade pública' },
+  { value: '21', label: '21 — Reforma militar', categorias: '307 314' },
+  { value: '22', label: '22 — Reserva militar', categorias: '307 314' },
+  { value: '23', label: '23 — Exoneração', categorias: '301 302 303 306 307 309 310 312 314' },
+  { value: '24', label: '24 — Demissão (servidor público)', categorias: '301 302 303 306 307 309 310 312 314' },
+  { value: '25', label: '25 — Vacância de cargo efetivo', categorias: '301 307 314' },
+  { value: '26', label: '26 — Rescisão por paralisação da empresa determinada por autoridade pública', exceto: '104' },
   { value: '27', label: '27 — Rescisão por motivo de força maior' },
-  { value: '29', label: '29 — Redistribuição ou reforma administrativa' },
-  { value: '30', label: '30 — Mudança de regime trabalhista' },
-  { value: '32', label: '32 — Extravio de militar' },
+  { value: '29', label: '29 — Redistribuição ou reforma administrativa', categorias: '301 303 306 307 309 314' },
+  { value: '30', label: '30 — Mudança de regime trabalhista', exceto: '104' },
+  { value: '32', label: '32 — Extravio de militar', categorias: '307 314' },
   { value: '33', label: '33 — Acordo entre as partes (art. 484-A da CLT)' },
-  { value: '34', label: '34 — Transferência do empregado doméstico para outro representante da família' },
+  { value: '34', label: '34 — Transferência do empregado doméstico para outro representante da família', categorias: '104' },
   { value: '36', label: '36 — Mudança de CPF' },
-  { value: '37', label: '37 — Remoção por alteração do órgão declarante' },
-  { value: '38', label: '38 — Aposentadoria, exceto por invalidez' },
-  { value: '39', label: '39 — Aposentadoria de servidor estatutário, por invalidez' },
-  { value: '40', label: '40 — Término de exercício de mandato' },
-  { value: '41', label: '41 — Aprendiz — desempenho insuficiente ou inadaptação' },
-  { value: '42', label: '42 — Aprendiz — ausência injustificada à escola, com perda do ano letivo' },
-  { value: '43', label: '43 — Transferência de empregado de empresa inapta por inexistência de fato' },
+  { value: '37', label: '37 — Remoção por alteração do órgão declarante', categorias: '301 306 307 309 314' },
+  { value: '38', label: '38 — Aposentadoria, exceto por invalidez', categorias: '101 301 302 303 306 307 309 310 312 314' },
+  { value: '39', label: '39 — Aposentadoria de servidor estatutário, por invalidez', categorias: '301 306 309' },
+  { value: '40', label: '40 — Término de exercício de mandato', categorias: '301 302 303 306 307 309 310 312 314' },
+  { value: '41', label: '41 — Aprendiz — desempenho insuficiente ou inadaptação', categorias: '103' },
+  { value: '42', label: '42 — Aprendiz — ausência injustificada à escola, com perda do ano letivo', categorias: '103' },
+  { value: '43', label: '43 — Transferência de empregado de empresa inapta por inexistência de fato', exceto: '104' },
   { value: '44', label: '44 — Agrupamento contratual' },
-  { value: '45', label: '45 — Exclusão de militar das Forças Armadas, com efeitos financeiros' },
-  { value: '46', label: '46 — Exclusão de militar das Forças Armadas, sem efeitos financeiros' },
-  { value: '47', label: '47 — Rescisão por encerramento da empresa, de estabelecimento ou de parte das atividades' },
-  { value: '48', label: '48 — Falecimento do empregador individual sem continuação da atividade' },
-  { value: '49', label: '49 — Falecimento do empregador doméstico sem continuação da atividade' },
+  { value: '45', label: '45 — Exclusão de militar das Forças Armadas, com efeitos financeiros', categorias: '314' },
+  { value: '46', label: '46 — Exclusão de militar das Forças Armadas, sem efeitos financeiros', categorias: '314' },
+  { value: '47', label: '47 — Rescisão por encerramento da empresa, de estabelecimento ou de parte das atividades', exceto: '104' },
+  { value: '48', label: '48 — Falecimento do empregador individual sem continuação da atividade', exceto: '104' },
+  { value: '49', label: '49 — Falecimento do empregador doméstico sem continuação da atividade', categorias: '104' },
+];
+
+/** `categorias` lista as aceitas pelo motivo ("3XX" vale pelo primeiro dígito); `exceto`, a recusada. */
+export function motivoServe({ categorias, exceto }, codCateg) {
+  if (!codCateg) return true;
+  if (exceto) return exceto !== codCateg;
+  return !categorias || categorias.split(' ').some((c) => c === codCateg || c === `${codCateg[0]}XX`);
+}
+
+export const PENSAO_ALIMENTICIA = [
+  { value: '0', label: '0 — Não há pensão alimentícia' },
+  { value: '1', label: '1 — Percentual' },
+  { value: '2', label: '2 — Valor' },
+  { value: '3', label: '3 — Percentual e valor' },
+];
+
+export const IND_REMUN_APOS_DESLIGAMENTO = [
+  { value: '1', label: '1 — Quarentena' },
+  { value: '2', label: '2 — Desligamento reconhecido na Justiça, com data anterior a remunerações já enviadas' },
+  { value: '3', label: '3 — Aposentadoria de servidor, com data anterior a remunerações já enviadas' },
+];
+
+// --- Remuneração (S-1200 e verbas do S-2299) ----------------------------
+
+export const IND_APURACAO = [
+  { value: '1', label: '1 — Mensal' },
+  { value: '2', label: '2 — Anual (13º salário)' },
+];
+
+// Tabela 2 — Grau de exposição a agentes nocivos.
+export const GRAU_EXPOSICAO = [
+  { value: '1', label: '1 — Não dá direito a aposentadoria especial' },
+  { value: '2', label: '2 — Aposentadoria especial em 15 anos (12%)' },
+  { value: '3', label: '3 — Aposentadoria especial em 20 anos (9%)' },
+  { value: '4', label: '4 — Aposentadoria especial em 25 anos (6%)' },
+];
+
+export const IND_SIMPLES = [
+  { value: '1', label: '1 — Contribuição substituída integralmente' },
+  { value: '2', label: '2 — Contribuição não substituída' },
+  { value: '3', label: '3 — Não substituída, junto com substituída' },
+];
+
+export const IND_APUR_IR = [
+  { value: '0', label: '0 — Normal' },
+  { value: '1', label: '1 — Situação especial' },
+];
+
+// Tabela 1 — Categorias vigentes: as da admissão e as que só têm remuneração.
+export const CATEGORIAS_REMUNERACAO = [
+  ...CATEGORIAS_S2200,
+  { value: '201', label: '201 — Trabalhador avulso portuário' },
+  { value: '202', label: '202 — Trabalhador avulso não portuário' },
+  { value: '304', label: '304 — Servidor público em mandato eletivo, inclusive com cargo em comissão' },
+  { value: '305', label: '305 — Servidor público indicado para conselho ou órgão deliberativo' },
+  { value: '311', label: '311 — Ministro, juiz, procurador, promotor ou oficial de justiça à disposição da Justiça Eleitoral' },
+  { value: '313', label: '313 — Servidor público em instrutoria, curso, concurso ou parecer técnico' },
+  { value: '401', label: '401 — Dirigente sindical — informado pelo sindicato' },
+  { value: '410', label: '410 — Trabalhador cedido — informado por quem recebe' },
+  { value: '501', label: '501 — Dirigente sindical — segurado especial' },
+  { value: '701', label: '701 — Autônomo em geral' },
+  { value: '711', label: '711 — Transportador autônomo de passageiros' },
+  { value: '712', label: '712 — Transportador autônomo de carga' },
+  { value: '721', label: '721 — Diretor não empregado, com FGTS' },
+  { value: '722', label: '722 — Diretor não empregado, sem FGTS' },
+  { value: '723', label: '723 — Empresário, sócio e membro de conselho de administração ou fiscal' },
+  { value: '731', label: '731 — Cooperado que presta serviços por cooperativa de trabalho' },
+  { value: '734', label: '734 — Transportador cooperado que presta serviços por cooperativa de trabalho' },
+  { value: '738', label: '738 — Cooperado filiado a cooperativa de produção' },
+  { value: '741', label: '741 — Microempreendedor individual' },
+  { value: '751', label: '751 — Magistrado classista temporário aposentado' },
+  { value: '761', label: '761 — Dirigente eleito de cooperativa, associação ou entidade de classe, síndico ou administrador' },
+  { value: '771', label: '771 — Membro de conselho tutelar' },
+  { value: '781', label: '781 — Ministro de confissão religiosa ou membro de vida consagrada' },
+  { value: '901', label: '901 — Estagiário' },
+  { value: '902', label: '902 — Médico residente ou residente em área profissional de saúde' },
+  { value: '903', label: '903 — Bolsista' },
+  { value: '904', label: '904 — Participante de curso de formação, como etapa de concurso público' },
+  { value: '906', label: '906 — Beneficiário do Serviço Civil Voluntário' },
+];
+
+// Trabalho temporário (S-2200, categoria 106).
+export const HIPOTESE_TEMPORARIO = [
+  { value: '1', label: '1 — Substituição transitória de pessoal permanente' },
+  { value: '2', label: '2 — Demanda complementar de serviços' },
 ];
 
 // Tipo de logradouro — campo livre curto (ex.: "R", "AV", "TV"). Sem tabela

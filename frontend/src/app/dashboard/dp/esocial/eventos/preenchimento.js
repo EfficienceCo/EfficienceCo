@@ -5,7 +5,13 @@ import { dataParaCampo } from '../../../../../lib/esocial-tabelas.js';
 // Status em que o evento já passou pela aprovação e não foi recusado pelo governo.
 const STATUS_VALIDOS = new Set(['aprovado', 'transmitindo', 'transmitido', 'aceito']);
 
-const NOME_DA_FONTE = { 'S-2200': 'admissao', 'S-2205': 'cadastral', 'S-2206': 'contratual' };
+const NOME_DA_FONTE = {
+  'S-2200': 'admissao',
+  'S-2205': 'cadastral',
+  'S-2206': 'contratual',
+  'S-2298': 'reintegracao',
+  'S-1200': 'remuneracao',
+};
 
 /**
  * O evento válido mais recente de cada tipo pedido. As alterações levam o cadastro ou o
@@ -21,7 +27,7 @@ export function escolherFontes(eventos, tipos) {
     .filter((e) => e && !(admissao && String(e.criado_em) < String(admissao.criado_em)));
 }
 
-/** { admissao?, cadastral?, contratual? } com os dados de cada evento. */
+/** { admissao?, cadastral?, contratual?, reintegracao?, remuneracao? } com os dados de cada evento. */
 export function dadosDasFontes(eventos) {
   return Object.fromEntries(eventos.map((e) => [NOME_DA_FONTE[e.tipo_evento], e.dados_formulario]));
 }

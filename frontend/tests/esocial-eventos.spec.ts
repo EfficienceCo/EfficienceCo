@@ -413,6 +413,287 @@ test.describe('eSocial — alterações cadastral e contratual (#818)', () => {
   });
 });
 
+test.describe('eSocial — desligamento e remuneração (#818)', () => {
+  const grupo = (page: Page, nome: string) => page.getByRole('group', { name: nome, exact: true });
+
+  async function preencherRubrica(page: Page, numero: number, campos: Record<string, string>) {
+    for (const [nome, valor] of Object.entries(campos)) {
+      await grupo(page, `Rubrica ${numero}`).getByLabel(nome).fill(valor);
+    }
+  }
+
+  const remuneracaoAprovada = () => ({
+    ...admissaoAprovada(),
+    id: 'rem-1',
+    tipo_evento: 'S-1200',
+    criado_em: '2026-04-05T12:00:00Z',
+    aprovado_em: '2026-04-06T12:00:00Z',
+    dados_formulario: {
+      empregador: { tpInsc: '1', nrInsc: '12345678000195' }, cpf: MARIA.cpf, indApuracao: '1', perApur: '2026-03',
+      demonstrativos: [{
+        ideDmDev: 'FOLHA', codCateg: '101',
+        estabelecimentos: [{
+          tpInsc: '1', nrInsc: '12345678000195', codLotacao: 'LOT1',
+          remuneracoes: [{
+            matricula: 'MAT-777', grauExp: '1',
+            rubricas: [{ codigo: '1000', tabela: 'TAB1', valor: '3500,00', indApurIR: '0' }],
+          }],
+        }],
+      }],
+    },
+  });
+
+  test('S-2299: demissão com aviso, pensão e verbas; cria, aprova e baixa', async ({ page }) => {
+    const backend = await abrirPagina(page, { funcionarios: [MARIA], eventos: [admissaoCompleta()] });
+    await abrirFormulario(page, 'S-2299', MARIA.id);
+    await expect(page.getByLabel(/^Matrícula/)).toHaveValue('MAT-777');
+    await expect(page.getByText(/registra o desligamento no cadastro/)).toBeVisible();
+    // O estabelecimento vem do local de trabalho da admissão.
+    const estabelecimento = grupo(page, 'Estabelecimento 1');
+    await expect(estabelecimento.getByLabel(/^Número de inscrição/)).toHaveValue('12345678000195');
+
+    await page.getByLabel(/^Data do desligamento/).fill('10/03/2026');
+    await page.getByLabel(/^Motivo do desligamento/).selectOption('02');
+    await page.getByLabel(/^Data do aviso prévio/).fill('10/03/2026');
+    await page.getByLabel(/^Aviso prévio indenizado/).selectOption('S');
+    await page.getByLabel(/^Fim projetado/).fill('09/04/2026');
+    await page.getByLabel(/^Pensão alimentícia sobre/).selectOption('1');
+    await page.getByLabel(/^Percentual da pensão/).fill('30');
+    await estabelecimento.getByLabel(/^Código da lotação/).fill('LOT1');
+    await estabelecimento.getByLabel(/^Grau de exposição/).selectOption('1');
+    await preencherRubrica(page, 1, { Código: '1000', Tabela: 'TAB1', Quantidade: '10', Valor: '1.166,67' });
+    await page.getByRole('button', { name: 'Adicionar rubrica' }).click();
+    // A tabela repete a da rubrica anterior.
+    await expect(grupo(page, 'Rubrica 2').getByLabel('Tabela')).toHaveValue('TAB1');
+    await preencherRubrica(page, 2, { Código: '9201', Valor: '120,00' });
+    await revisarAprovarEBaixar(page, 'S-2299');
+
+    const criado = backend.eventos.at(-1);
+    expect(criado.funcionario_id).toBe(MARIA.id);
+    expect(criado.dados_formulario).toEqual({
+      empregador: { tpInsc: '1', nrInsc: '12345678000195' },
+      cpf: '52998224725',
+      matricula: 'MAT-777',
+      codCateg: '101',
+      tpRegTrab: '1',
+      tpRegPrev: '1',
+      desligamento: {
+        motivo: '02', data: '10/03/2026', dataAvisoPrevio: '10/03/2026', indPagtoAPI: 'S', dataProjFimAPI: '09/04/2026',
+        pensaoAlimenticia: { tipo: '1', percentual: '30' },
+      },
+      verbasRescisorias: {
+        demonstrativos: [{
+          ideDmDev: 'RESCISAO',
+          estabelecimentos: [{
+            tpInsc: '1', nrInsc: '12345678000195', codLotacao: 'LOT1', grauExp: '1',
+            rubricas: [
+              { codigo: '1000', tabela: 'TAB1', quantidade: '10', valor: '1.166,67', indApurIR: '0' },
+              { codigo: '9201', tabela: 'TAB1', valor: '120,00', indApurIR: '0' },
+            ],
+          }],
+        }],
+      },
+    });
+  });
+
+  test('S-2299: motivo e categoria mudam os grupos da tela, com o erro ao lado do campo', async ({ page }) => {
+    const backend = await abrirPagina(page, { funcionarios: [MARIA], eventos: [admissaoCompleta()] });
+    await abrirFormulario(page, 'S-2299', MARIA.id);
+    await expect(page.getByLabel(/^Matrícula/)).toHaveValue('MAT-777');
+    const motivo = page.getByLabel(/^Motivo do desligamento/);
+    await expect(motivo.locator('option[value="34"]')).toHaveCount(0); // só doméstico
+
+    await page.getByRole('button', { name: 'Revisar' }).click();
+    await expect(grupo(page, 'Rubrica 1').getByLabel('Valor')).toHaveAccessibleDescription('Obrigatório.');
+    await expect(page.getByText('Demonstrativo 1 — Estabelecimento 1 — Rubrica 1 — valor:')).toBeVisible();
+
+    // Transferência não tem verbas nem PDV, e pede a sucessora.
+    await motivo.selectOption('11');
+    await expect(page.getByRole('checkbox', { name: 'Incluir verbas rescisórias' })).toHaveCount(0);
+    await expect(page.getByLabel(/^Adesão a programa/)).toHaveCount(0);
+    await page.getByLabel(/^Data do desligamento/).fill('01/02/2026');
+    await expect(page.getByLabel(/^Data do desligamento/)).toHaveAccessibleDescription(
+      'Não pode ser antes da admissão (02/02/2026).',
+    );
+    await page.getByLabel(/^Data do desligamento/).fill('10/03/2026');
+    await page.getByLabel(/^Aviso prévio indenizado/).selectOption('N');
+    await page.getByLabel(/^Pensão alimentícia sobre/).selectOption('0');
+    const sucessora = page.getByLabel(/^Sucessora — número/);
+    await sucessora.fill('12345678000195');
+    await expect(sucessora).toHaveAccessibleDescription('Não pode ser o CNPJ do próprio empregador.');
+    await sucessora.fill('11222333000181');
+
+    // Intermitente: dias trabalhados.
+    await page.getByLabel(/^Categoria do trabalhador/).selectOption('111');
+    await expect(page.getByRole('alert').filter({ hasText: 'Marque os dias' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Dia 31' })).toBeVisible();
+    await page.getByRole('button', { name: 'Dia 2', exact: true }).click();
+    await page.getByRole('button', { name: 'Dia 5', exact: true }).click();
+    await page.getByRole('button', { name: 'Dia 5', exact: true }).click();
+    await page.getByRole('button', { name: 'Revisar' }).click();
+    await expect(page.getByText('Revisão do evento')).toBeVisible();
+    const { desligamento, infoInterm, verbasRescisorias } = backend.eventos.at(-1).dados_formulario;
+    expect(desligamento.sucessaoVinc).toEqual({ tpInsc: '1', nrInsc: '11222333000181' });
+    expect(infoInterm).toEqual([{ dia: 2 }]);
+    expect(verbasRescisorias).toBeUndefined();
+  });
+
+  test('S-2299: 422 do gerador marca a rubrica certa', async ({ page }) => {
+    await abrirPagina(page, {
+      funcionarios: [MARIA],
+      eventos: [admissaoCompleta()],
+      erroAoCriar: {
+        status: 422,
+        body: {
+          erro: 'Campos obrigatórios ausentes em dadosDesligamento.verbasRescisorias.demonstrativos[0].estabelecimentos[0].rubricas[1]: quantidade',
+          camposFaltando: ['quantidade'],
+        },
+      },
+    });
+    await abrirFormulario(page, 'S-2299', MARIA.id);
+    await expect(page.getByLabel(/^Matrícula/)).toHaveValue('MAT-777');
+    await page.getByLabel(/^Data do desligamento/).fill('10/03/2026');
+    await page.getByLabel(/^Motivo do desligamento/).selectOption('07');
+    await page.getByLabel(/^Aviso prévio indenizado/).selectOption('N');
+    await page.getByLabel(/^Pensão alimentícia sobre/).selectOption('0');
+    await page.getByLabel(/^Código da lotação/).fill('LOT1');
+    await page.getByLabel(/^Grau de exposição/).selectOption('1');
+    await preencherRubrica(page, 1, { Código: '1000', Tabela: 'TAB1', Valor: '10' });
+    await page.getByRole('button', { name: 'Adicionar rubrica' }).click();
+    await preencherRubrica(page, 2, { Código: '1001', Valor: '10' });
+    await page.getByRole('button', { name: 'Revisar' }).click();
+    await expect(
+      page.getByRole('listitem').filter({ hasText: 'Demonstrativo 1 — Estabelecimento 1 — Rubrica 2 — quantidade' }),
+    ).toBeVisible();
+    await expect(grupo(page, 'Rubrica 2').getByLabel('Quantidade')).toHaveAccessibleDescription('O gerador do XML exige este campo.');
+    await expect(grupo(page, 'Rubrica 1').getByLabel('Quantidade')).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
+  test('S-1200: traz as rubricas da última remuneração sem os valores, cria, aprova e baixa', async ({ page }) => {
+    const backend = await abrirPagina(page, {
+      funcionarios: [MARIA], eventos: [admissaoCompleta(), remuneracaoAprovada()],
+    });
+    await abrirFormulario(page, 'S-1200', MARIA.id);
+    await expect(page.getByText(/as rubricas da última remuneração \(S-1200\)/)).toBeVisible();
+    await expect(page.getByLabel(/^Matrícula/)).toHaveValue('MAT-777');
+    const rubrica = grupo(page, 'Rubrica 1');
+    await expect(rubrica.getByLabel('Código')).toHaveValue('1000');
+    await expect(rubrica.getByLabel('Valor')).toHaveValue('');
+
+    await page.getByRole('button', { name: 'Revisar' }).click();
+    await expect(page.getByLabel(/^Competência/)).toHaveAccessibleDescription('Informe o mês e o ano (mm/aaaa).');
+    await expect(rubrica.getByLabel('Valor')).toHaveAccessibleDescription('Obrigatório.');
+
+    await page.getByLabel(/^Competência/).fill('04/2026');
+    await rubrica.getByLabel('Valor').fill('3.600,00');
+    await revisarAprovarEBaixar(page, 'S-1200');
+
+    const criado = backend.eventos.at(-1);
+    expect(criado.funcionario_id).toBe(MARIA.id);
+    expect(criado.dados_formulario).toEqual({
+      empregador: { tpInsc: '1', nrInsc: '12345678000195' },
+      cpf: '52998224725',
+      indApuracao: '1',
+      perApur: '2026-04',
+      demonstrativos: [{
+        ideDmDev: 'FOLHA', codCateg: '101',
+        estabelecimentos: [{
+          tpInsc: '1', nrInsc: '12345678000195', codLotacao: 'LOT1',
+          remuneracoes: [{
+            matricula: 'MAT-777', grauExp: '1',
+            rubricas: [{ codigo: '1000', tabela: 'TAB1', valor: '3.600,00', indApurIR: '0' }],
+          }],
+        }],
+      }],
+    });
+  });
+
+  test('S-1200: autônomo sem cadastro de funcionário', async ({ page }) => {
+    const backend = await abrirPagina(page);
+    await page.getByRole('button', { name: /^S-1200/ }).click();
+    await expect(page.getByLabel(/^Funcionário/)).toHaveValue('');
+    await expect(page.getByText(/Nenhum funcionário cadastrado/)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Avançar para o formulário' }).click();
+
+    await page.getByLabel(/^Empregador — número/).fill('12345678000195');
+    await page.getByLabel(/^CPF do trabalhador/).fill('11144477735');
+    await page.getByLabel(/^Competência/).fill('04/2026');
+    await page.getByRole('checkbox', { name: /não tem admissão/ }).check();
+    await page.getByLabel(/^Nome do trabalhador/).fill('JOÃO DE TESTE');
+    await page.getByLabel(/^Data de nascimento/).fill('01/01/1980');
+    await page.getByLabel(/^Categoria do trabalhador/).selectOption('701');
+    await expect(page.getByLabel(/^Matrícula/)).toHaveCount(0);
+    await expect(page.getByLabel(/^Grau de exposição/)).toHaveCount(0);
+    await page.getByLabel(/^CBO/).fill('252105');
+    const estabelecimento = grupo(page, 'Estabelecimento 1');
+    await estabelecimento.getByLabel(/^Número de inscrição/).fill('12345678000195');
+    await estabelecimento.getByLabel(/^Código da lotação/).fill('LOT1');
+    await preencherRubrica(page, 1, { Código: '3501', Tabela: 'TAB1', Valor: '800' });
+    await revisarAprovarEBaixar(page, 'S-1200');
+
+    const criado = backend.eventos.at(-1);
+    expect(criado.funcionario_id).toBeNull();
+    expect(criado.dados_formulario).toEqual({
+      empregador: { tpInsc: '1', nrInsc: '12345678000195' },
+      cpf: '11144477735',
+      indApuracao: '1',
+      perApur: '2026-04',
+      infoComplementar: { nome: 'JOÃO DE TESTE', dataNascimento: '01/01/1980' },
+      demonstrativos: [{
+        ideDmDev: 'FOLHA', codCateg: '701',
+        estabelecimentos: [{
+          tpInsc: '1', nrInsc: '12345678000195', codLotacao: 'LOT1',
+          remuneracoes: [{ rubricas: [{ codigo: '3501', tabela: 'TAB1', valor: '800', indApurIR: '0' }] }],
+        }],
+        infoComplCont: { codCBO: '252105' },
+      }],
+    });
+  });
+
+  test('S-1200: demonstrativos e rubricas podem ser adicionados e removidos', async ({ page }) => {
+    await abrirPagina(page, { funcionarios: [MARIA], eventos: [admissaoCompleta()] });
+    await abrirFormulario(page, 'S-1200', MARIA.id);
+    await expect(page.getByLabel(/^Matrícula/)).toHaveValue('MAT-777');
+    await expect(page.getByRole('button', { name: /^Remover/ })).toHaveCount(0);
+
+    await preencherRubrica(page, 1, { Código: 'A' });
+    await page.getByRole('button', { name: 'Adicionar rubrica' }).click();
+    await preencherRubrica(page, 2, { Código: 'B' });
+    await page.getByRole('button', { name: 'Remover rubrica 1' }).click();
+    await expect(grupo(page, 'Rubrica 1').getByLabel('Código')).toHaveValue('B');
+    await expect(grupo(page, 'Rubrica 2')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Adicionar demonstrativo' }).click();
+    const segundo = grupo(page, 'Demonstrativo 2');
+    await expect(segundo.getByLabel(/^Identificador/)).toHaveValue('FOLHA-2');
+    await segundo.getByLabel(/^Identificador/).fill('FOLHA');
+    await segundo.getByLabel(/^Identificador/).blur();
+    await expect(segundo.getByLabel(/^Identificador/)).toHaveAccessibleDescription('Já está em outro demonstrativo.');
+
+    // O 13º pede o ano e limpa a competência mensal.
+    await page.getByLabel(/^Competência/).fill('04/2026');
+    await page.getByLabel(/^Tipo de apuração/).selectOption('2');
+    await expect(page.getByLabel(/^Competência/)).toHaveValue('');
+    await expect(page.getByPlaceholder('aaaa', { exact: true })).toBeVisible();
+  });
+
+  test('S-2200: temporário e aprendiz pedem os dados da categoria', async ({ page }) => {
+    await abrirPagina(page);
+    await page.getByRole('button', { name: 'Avançar para o formulário' }).click();
+    const categoria = page.getByLabel(/^Categoria do trabalhador/);
+    await categoria.selectOption('103');
+    await expect(grupo(page, 'Aprendiz')).toBeVisible();
+    await categoria.selectOption('106');
+    await expect(grupo(page, 'Aprendiz')).toHaveCount(0);
+    const temporario = grupo(page, 'Trabalho temporário');
+    await expect(temporario.getByLabel(/^CPF de quem/)).toHaveCount(0);
+    await temporario.getByLabel(/^Hipótese legal/).selectOption('1');
+    await page.getByRole('button', { name: 'Revisar' }).click();
+    await expect(temporario.getByLabel(/^CPF de quem/)).toHaveAccessibleDescription('Informe pelo menos um CPF.');
+    await expect(temporario.getByLabel(/^Justificativa/)).toHaveAccessibleDescription('Campo obrigatório.');
+  });
+});
+
 test.describe('eSocial — transmissão (#818)', () => {
   const SENHA = 'senha-de-teste';
 

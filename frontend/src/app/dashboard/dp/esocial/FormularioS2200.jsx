@@ -3,6 +3,7 @@ import {
   CATEGORIAS_ESTATUTARIAS,
   CATEGORIAS_S2200,
   ESTADO_CIVIL,
+  HIPOTESE_TEMPORARIO,
   IND_ADMISSAO,
   MOTIVOS_AFASTAMENTO,
   MOTIVOS_DESLIGAMENTO,
@@ -28,6 +29,7 @@ import {
   SecaoLocal,
   SecaoObservacoes,
   SecaoRemuneracao,
+  TP_INSC_CNPJ_CPF,
 } from './blocos';
 import { Campo, CampoSelect, Fieldset, ToggleGrupo, ligarCampos } from './campos';
 import { DEPENDENTE_VAZIO, rotuloDoBloco } from './eventos/blocos';
@@ -141,9 +143,8 @@ export default function FormularioS2200(props) {
             </Fieldset>
           </ToggleGrupo>
 
-          <ToggleGrupo titulo="Aprendiz" ativo={form.incluiAprendiz} onToggle={alternar('incluiAprendiz')}>
-            <SecaoAprendiz campo={contrato} />
-          </ToggleGrupo>
+          {a.codCateg === '103' ? <SecaoAprendiz campo={contrato} /> : null}
+          {a.codCateg === '106' ? <SecaoTemporario campo={contrato} /> : null}
         </>
       ) : null}
 
@@ -184,5 +185,34 @@ export default function FormularioS2200(props) {
         </Fieldset>
       </ToggleGrupo>
     </>
+  );
+}
+
+function SecaoTemporario({ campo }) {
+  const base = 'trabalhadorTemporario';
+  const hipotese = campo(`${base}.hipoteseLegal`, 'Hipótese legal');
+  return (
+    <Fieldset titulo="Trabalho temporário" descricao="O tomador é a empresa onde o temporário vai trabalhar.">
+      <CampoSelect {...hipotese} obrigatorio opcoes={HIPOTESE_TEMPORARIO} />
+      <CampoSelect
+        {...campo(`${base}.estabelecimentoVinculo.tpInsc`, 'Tipo de inscrição do tomador')}
+        obrigatorio
+        opcoes={TP_INSC_CNPJ_CPF}
+      />
+      <Campo {...campo(`${base}.estabelecimentoVinculo.nrInsc`, 'Número de inscrição do tomador')} obrigatorio />
+      <Campo
+        {...campo(`${base}.justificativa`, 'Justificativa da contratação')}
+        obrigatorio
+        className="sm:col-span-2 lg:col-span-3"
+      />
+      {hipotese.value === '1' ? (
+        <Campo
+          {...campo(`${base}.trabalhadoresSubstituidos`, 'CPF de quem será substituído')}
+          obrigatorio
+          ajuda="Se for mais de um, separe por vírgula."
+          className="sm:col-span-2 lg:col-span-3"
+        />
+      ) : null}
+    </Fieldset>
   );
 }

@@ -83,6 +83,9 @@ As que dependem só do próprio evento são aplicadas pelo gerador e cobertas po
 - **Folha → S-1200:** a folha do sistema ainda não tem tabela de rubricas
   (S-1010). Por isso as rubricas entram prontas em `dadosFormulario` e não há
   mapeamento automático do fechamento.
-- **Wizard:** o frontend só tem o formulário do S-2200. `geradorDisponivel`
-  continua `false` para S-2299 e S-1200 até existir um formulário para cada um.
+- **Wizard:** a tela `/dashboard/dp/esocial` tem formulário para os dois eventos
+  (#818). O que a tela aceita é conferido com o gerador real em
+  `backend/tests/esocial-formularios-contrato.test.js`. O que o gerador não monta
+  também não aparece na tela (`infoPerAnt`, `infoRRA`, `infoMV`, `procJudTrab`,
+  `procCS`, `consigFGTS`, `descFolha` e, no S-2299, `infoSimples`).
 - **CNPJ alfanumérico:** mesma limitação registrada no #406.
