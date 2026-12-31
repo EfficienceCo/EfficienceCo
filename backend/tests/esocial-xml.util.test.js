@@ -625,6 +625,24 @@ describe("gerarXmlS2200 - regras condicionais", () => {
     assert.doesNotMatch(xml, /<horContratual>/);
   });
 
+  it("jornada: códigos, tempo parcial e horas seguem a data de admissão (NT 08/2026)", () => {
+    const gerar = (dataAdmissao, horario) => {
+      const dados = admissaoCLT();
+      Object.assign(dados, { dataAdmissao });
+      Object.assign(dados.horContratual, { tmpParc: 0, qtdHrsSem: 40, ...horario });
+      return gerarXmlS2200(funcionarioCLT(), dados);
+    };
+    assert.match(gerar("2026-12-15", { tpJornada: 5 }), /<tpJornada>5</);
+    assert.throws(() => gerar("2026-12-16", { tpJornada: 5 }), /tpJornada 5 não é aceito em 2026-12-16/);
+    assert.throws(() => gerar("2026-11-30", { tpJornada: 13 }), /tpJornada 13 não é aceito/);
+    assert.match(gerar("2026-12-16", { tpJornada: 13 }), /<tpJornada>13</);
+
+    assert.match(gerar("2026-11-22", { tpJornada: 2, tmpParc: 2 }), /<tmpParc>2</);
+    assert.throws(() => gerar("2026-11-23", { tpJornada: 2, tmpParc: 2, qtdHrsSem: 30 }), /tmpParc deve ser 0/);
+    assert.throws(() => gerar("2026-11-23", { tpJornada: 9, tmpParc: 3, qtdHrsSem: 27 }), /passa de 26 horas/);
+    assert.match(gerar("2026-11-23", { tpJornada: 9, tmpParc: 3, qtdHrsSem: 26 }), /<qtdHrsSem>26.00</);
+  });
+
   it("rejeita tpJornada fora do dominio", () => {
     const dados = admissaoCLT();
     dados.horContratual.tpJornada = 1;

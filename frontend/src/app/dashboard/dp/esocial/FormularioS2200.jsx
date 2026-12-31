@@ -9,7 +9,6 @@ import {
   MOTIVOS_AFASTAMENTO,
   MOTIVOS_DESLIGAMENTO,
   NAT_ATIVIDADE,
-  PAISES,
   RACA_COR,
   SEXO,
   SIM_NAO,
@@ -17,7 +16,6 @@ import {
   TP_CONTRATO,
   TP_DEPENDENTE,
   TP_INSC,
-  TP_JORNADA,
   TP_PLANO_RP,
   TP_PROVIMENTO,
   TP_REG_JOR,
@@ -26,7 +24,10 @@ import {
   TMP_PARCIAL,
   UFS,
   UNIDADE_SALARIO,
+  dataParaIso,
+  jornadasNaData,
 } from '../../../../lib/esocial-tabelas';
+import { PAISES } from '../../../../lib/esocial-paises';
 import { Campo, CampoSelect, Fieldset, ToggleGrupo } from './campos';
 
 export default function FormularioS2200({ form, setForm }) {
@@ -190,7 +191,7 @@ export default function FormularioS2200({ form, setForm }) {
                     <CampoSelect label="Sexo" opcoes={SEXO} value={dep.sexo} onChange={(v) => atualizarDependente(indice, 'sexo', v)} />
                     <CampoSelect label="Dependente de IRRF" obrigatorio opcoes={SIM_NAO} value={dep.depIRRF} onChange={(v) => atualizarDependente(indice, 'depIRRF', v)} />
                     <CampoSelect label="Dependente de salário-família" obrigatorio opcoes={SIM_NAO} value={dep.depSF} onChange={(v) => atualizarDependente(indice, 'depSF', v)} />
-                    <CampoSelect label="Inclusão em contracheque" obrigatorio opcoes={SIM_NAO} value={dep.incTrab} onChange={(v) => atualizarDependente(indice, 'incTrab', v)} />
+                    <CampoSelect label="Incapacidade para o trabalho" obrigatorio opcoes={SIM_NAO} value={dep.incTrab} onChange={(v) => atualizarDependente(indice, 'incTrab', v)} />
                     <Campo label="Descrição" value={dep.descricao} onChange={(v) => atualizarDependente(indice, 'descricao', v)} />
                   </div>
                 </div>
@@ -333,7 +334,7 @@ export default function FormularioS2200({ form, setForm }) {
 
         <Fieldset titulo="Horário contratual">
           <Campo label="Quantidade de horas semanais" obrigatorio={a.codCateg !== '111'} value={a.horContratual.qtdHrsSem} onChange={(v) => atualizarAdmissaoAninhado('horContratual', 'qtdHrsSem', v)} />
-          <CampoSelect label="Tipo de jornada" obrigatorio opcoes={TP_JORNADA} value={a.horContratual.tpJornada} onChange={(v) => atualizarAdmissaoAninhado('horContratual', 'tpJornada', v)} />
+          <CampoSelect label="Tipo de jornada" obrigatorio opcoes={jornadasNaData(dataParaIso(a.dataAdmissao), a.horContratual.tpJornada)} value={a.horContratual.tpJornada} onChange={(v) => atualizarAdmissaoAninhado('horContratual', 'tpJornada', v)} />
           <CampoSelect label="Tempo parcial" obrigatorio opcoes={TMP_PARCIAL} value={a.horContratual.tmpParc} onChange={(v) => atualizarAdmissaoAninhado('horContratual', 'tmpParc', v)} />
           <CampoSelect label="Trabalho noturno" obrigatorio={a.codCateg !== '111'} opcoes={SIM_NAO} value={a.horContratual.horarioNoturno} onChange={(v) => atualizarAdmissaoAninhado('horContratual', 'horarioNoturno', v)} />
           <Campo label="Descrição da jornada" obrigatorio value={a.horContratual.descricaoJornada} onChange={(v) => atualizarAdmissaoAninhado('horContratual', 'descricaoJornada', v)} className="lg:col-span-2" />

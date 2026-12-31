@@ -11,7 +11,9 @@ import {
   TP_JORNADA as TP_JORNADA_FRONT,
   TP_PLANO_RP,
   TP_REG_PREV,
+  jornadasNaData,
 } from "../../frontend/src/lib/esocial-tabelas.js";
+import { PAISES } from "../../frontend/src/lib/esocial-paises.js";
 
 // Bug #436 (reconciliação de tabelas de domínio): o formulário do wizard
 // (frontend) e o gerador de XML (backend/src/utils/esocial-xml.util.js) mantêm
@@ -32,12 +34,27 @@ describe("TP_JORNADA — sincronia front/back", () => {
 
   it("todo código aceito pelo back está disponível como opção no front", () => {
     const codigosFront = new Set(TP_JORNADA_FRONT.map((o) => Number(o.value)));
-    for (const codigo of TP_JORNADA_BACK) {
+    for (const codigo of TP_JORNADA_BACK.keys()) {
       assert.ok(
         codigosFront.has(codigo),
         `back aceita tpJornada=${codigo}, mas o front não oferece essa opção`,
       );
     }
+  });
+
+  it("as datas de vigência são as mesmas do gerador", () => {
+    for (const { value, desde, ate } of TP_JORNADA_FRONT) {
+      const [desdeBack, ateBack] = TP_JORNADA_BACK.get(Number(value));
+      assert.equal(desde ?? null, desdeBack ?? null, `início da jornada ${value}`);
+      assert.equal(ate ?? null, ateBack ?? null, `fim da jornada ${value}`);
+    }
+  });
+
+  it("a partir de 16/12/2026 só valem 2, 7, 9 e 13 a 19", () => {
+    const em = (data) => jornadasNaData(data).map((j) => j.value).join(" ");
+    assert.equal(em("2026-11-30"), "2 3 4 5 6 7 9");
+    assert.equal(em("2026-12-15"), "2 3 4 5 6 7 9 13 14 15 16 17 18 19");
+    assert.equal(em("2026-12-16"), "2 7 9 13 14 15 16 17 18 19");
   });
 });
 
@@ -106,6 +123,16 @@ describe("demais tabelas — códigos e rótulos oficiais", () => {
     assert.equal(codigos(TP_PLANO_RP), "0 1 2 3");
     assert.equal(codigos(TP_REG_PREV), "1 2 3 4");
     assert.equal(codigos(MES_DATA_BASE), "1 2 3 4 5 6 7 8 9 10 11 12");
+  });
+
+  it("países (Tabela 06)", () => {
+    assert.match(PAISES[0].label, /^105 — Brasil$/);
+    for (const [codigo, nome] of [
+      ["063", /Argentina/], ["158", /Chile/], ["249", /Estados Unidos/], ["341", /Haiti/],
+      ["586", /Paraguai/], ["607", /Portugal/], ["845", /Uruguai/], ["850", /Venezuela/],
+    ]) assert.match(rotulo(PAISES, codigo), nome);
+    assert.ok(!PAISES.some((p) => p.value === "008")); // extinto em 1996
+    assert.equal(new Set(PAISES.map((p) => p.value)).size, PAISES.length);
   });
 
   it("jornada (tpJornada)", () => {

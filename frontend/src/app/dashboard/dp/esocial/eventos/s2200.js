@@ -4,6 +4,8 @@ import {
   CATEGORIAS_ESTATUTARIAS,
   CATEGORIAS_S2200,
   MES_DATA_BASE,
+  dataParaIso,
+  errosDaJornada,
   parseValorMonetario,
   validarCpf,
   validarDataCivil,
@@ -253,7 +255,7 @@ export function validarFormulario(form) {
     if (dep.cpf && !validarCpf(dep.cpf)) erros[`${prefixo} — CPF`] = 'CPF inválido.';
     exigir(dep.depIRRF, `${prefixo} — dependente de IRRF`);
     exigir(dep.depSF, `${prefixo} — dependente de salário-família`);
-    exigir(dep.incTrab, `${prefixo} — inclusão em contracheque`);
+    exigir(dep.incTrab, `${prefixo} — incapacidade para o trabalho`);
   });
 
   // Vínculo
@@ -320,6 +322,11 @@ export function validarFormulario(form) {
     erros['Horário — tempo parcial'] =
       'A categoria 104 — Empregado doméstico só admite tempo parcial de 25h semanais (opção 1), não 30h/26h.';
   }
+
+  const jornada = errosDaJornada(a.horContratual, dataParaIso(a.dataAdmissao));
+  if (jornada.tpJornada) erros['Horário — tipo de jornada'] = jornada.tpJornada;
+  if (jornada.tmpParc) erros['Horário — tempo parcial'] = jornada.tmpParc;
+  if (jornada.qtdHrsSem) erros['Horário — quantidade de horas semanais'] = jornada.qtdHrsSem;
 
   // Regime-específico
   if (estatutaria) {

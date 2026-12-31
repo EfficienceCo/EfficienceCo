@@ -47,16 +47,6 @@ export const ESTADO_CIVIL = [
   { value: '5', label: '5 — Viúvo(a)' },
 ];
 
-export const PAISES = [
-  { value: '105', label: '105 — Brasil' },
-  { value: '063', label: '063 — Argentina' },
-  { value: '111', label: '111 — Chile' },
-  { value: '178', label: '178 — Estados Unidos' },
-  { value: '341', label: '341 — Portugal' },
-  { value: '640', label: '640 — Paraguai' },
-  { value: '845', label: '845 — Uruguai' },
-];
-
 // --- Vínculo ------------------------------------------------------------
 
 export const TP_INSC = [
@@ -186,19 +176,60 @@ export const TP_CONTRATO = [
   { value: '3', label: '3 — Prazo determinado, vinculado à ocorrência de um fato' },
 ];
 
-// Precisa casar exatamente com o Set TP_JORNADA de
-// backend/src/utils/esocial-xml.util.js — o gerador rejeita (ErroXmlESocial)
-// qualquer código fora dele. Testado em backend/tests/esocial-tabelas-sync.test.js.
-// Código 1 não existe no domínio aceito pelo gerador; 8 é reservado/não usado.
+// Os mesmos códigos e datas de TP_JORNADA em backend/src/utils/esocial-xml.util.js, travados
+// em backend/tests/esocial-tabelas-sync.test.js. `desde` e `ate` valem para a data de
+// admissão (S-2200) ou de alteração (S-2206).
 export const TP_JORNADA = [
   { value: '2', label: '2 — Jornada 12 x 36 (12 horas de trabalho por 36 de descanso)' },
-  { value: '3', label: '3 — Horário diário fixo e folga variável' },
-  { value: '4', label: '4 — Horário diário fixo e folga fixa no domingo' },
-  { value: '5', label: '5 — Horário diário fixo e folga fixa, exceto no domingo' },
-  { value: '6', label: '6 — Horário diário fixo e folga fixa em outro dia, com folga periódica no domingo' },
+  { value: '3', label: '3 — Horário diário fixo e folga variável', ate: '2026-12-15' },
+  { value: '4', label: '4 — Horário diário fixo e folga fixa no domingo', ate: '2026-12-15' },
+  { value: '5', label: '5 — Horário diário fixo e folga fixa, exceto no domingo', ate: '2026-12-15' },
+  { value: '6', label: '6 — Horário diário fixo e folga fixa em outro dia, com folga periódica no domingo', ate: '2026-12-15' },
   { value: '7', label: '7 — Turno ininterrupto de revezamento' },
   { value: '9', label: '9 — Demais tipos de jornada' },
+  { value: '13', label: '13 — Duas folgas semanais: uma no domingo e outra em dia fixo', desde: '2026-12-01' },
+  { value: '14', label: '14 — Duas folgas semanais: uma no domingo e outra em dia variável', desde: '2026-12-01' },
+  { value: '15', label: '15 — Duas folgas semanais em dias variáveis, às vezes no domingo', desde: '2026-12-01' },
+  { value: '16', label: '16 — Duas folgas semanais em dias fixos fora do domingo, com folga extra periódica no domingo', desde: '2026-12-01' },
+  { value: '17', label: '17 — Duas folgas semanais em dias variáveis, nunca no domingo', desde: '2026-12-01' },
+  { value: '18', label: '18 — Duas folgas semanais em dias fixos, nunca no domingo', desde: '2026-12-01' },
+  { value: '19', label: '19 — Regime compensatório diferente do 5x2, previsto em norma coletiva ou portaria', desde: '2026-12-01' },
 ];
+
+const jornadaVale = (jornada, data) =>
+  !data || ((!jornada.desde || data >= jornada.desde) && (!jornada.ate || data <= jornada.ate));
+
+/** Jornadas aceitas na data (ISO), mais a já escolhida, para o erro dela continuar visível. */
+export function jornadasNaData(data, escolhida) {
+  return TP_JORNADA.filter((j) => j.value === escolhida || jornadaVale(j, data));
+}
+
+const LIMITE_HORAS_PARCIAL = { 1: 25, 2: 30, 3: 26 };
+const REGRAS_DE_HORAS_DESDE = '2026-11-23';
+
+/**
+ * Regras da jornada que dependem da data de admissão ou de alteração (ISO). Espelha
+ * validarJornadaNaData do gerador. Devolve { tpJornada?, tmpParc?, qtdHrsSem? } com os erros.
+ */
+export function errosDaJornada({ tpJornada, tmpParc, qtdHrsSem }, data) {
+  const erros = {};
+  const jornada = TP_JORNADA.find((j) => j.value === tpJornada);
+  if (jornada && !jornadaVale(jornada, data)) {
+    erros.tpJornada = jornada.ate
+      ? `O código ${jornada.value} não é aceito desde 16/12/2026. Escolha outro.`
+      : `O código ${jornada.value} só é aceito a partir de 01/12/2026.`;
+  }
+  if (data >= REGRAS_DE_HORAS_DESDE) {
+    if (tpJornada === '2' && tmpParc && tmpParc !== '0') {
+      erros.tmpParc = 'Jornada 12 x 36 não pode ser em tempo parcial.';
+    }
+    const limite = LIMITE_HORAS_PARCIAL[tmpParc];
+    if (limite && Number(String(qtdHrsSem).replace(',', '.')) > limite) {
+      erros.qtdHrsSem = `Para este tempo parcial, no máximo ${limite} horas.`;
+    }
+  }
+  return erros;
+}
 
 export const TMP_PARCIAL = [
   { value: '0', label: '0 — Não é contrato em tempo parcial' },
